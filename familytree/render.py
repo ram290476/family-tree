@@ -48,6 +48,7 @@ def write_site(graph: Graph, positions: Layout, photos_dir: Path, output_dir: Pa
     assets = output_dir / "assets"
     assets.mkdir()
     shutil.copyfile(_STATIC / "tree.css", assets / "tree.css")
+    shutil.copyfile(_STATIC / "navigate.js", assets / "navigate.js")
     shutil.copyfile(_STATIC / "tree.js", assets / "tree.js")
 
     photos = _copy_photos(graph, photos_dir, output_dir / "photos")
@@ -118,12 +119,35 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
       <p class="eyebrow">{escape(_family_name(root.display_name))}</p>
       <h1>Family tree</h1>
     </div>
-    <p class="lede">Drag to move. Scroll or pinch to zoom. Click someone to focus their branch.</p>
+    <label class="search">
+      <span class="visually-hidden">Search people</span>
+      <input id="search" type="search" placeholder="Search names" autocomplete="off" aria-label="Search people" aria-controls="search-results">
+      <ul id="search-results" hidden></ul>
+    </label>
     <div class="header-actions">
       <p class="count">{len(graph.people)} people</p>
       <button type="button" id="theme-toggle">Dark</button>
     </div>
   </header>
+  <div class="nav-controls">
+    <div class="chips" role="group" aria-label="Which family">
+      <button type="button" data-side="all" aria-pressed="true">Everyone</button>
+      <button type="button" data-side="ram" aria-pressed="false">Ram's family</button>
+      <button type="button" data-side="leela" aria-pressed="false">Leela's family</button>
+    </div>
+    <div class="stepper" role="group" aria-label="Generations">
+      <button type="button" id="gen-up-less" aria-label="Fewer generations above">−</button>
+      <span id="gen-up-label">2 up</span>
+      <button type="button" id="gen-up-more" aria-label="More generations above">+</button>
+      <button type="button" id="gen-down-less" aria-label="Fewer generations below">−</button>
+      <span id="gen-down-label">2 down</span>
+      <button type="button" id="gen-down-more" aria-label="More generations below">+</button>
+    </div>
+    <button type="button" id="extended" aria-pressed="false">Cousins</button>
+    <button type="button" id="list-toggle" aria-pressed="false">List</button>
+    <button type="button" id="map-toggle" aria-pressed="false">Map</button>
+    <button type="button" id="home">Home</button>
+  </div>
   <div id="stage">
     <div id="viewport">
       <div id="canvas" style="width:{positions.width:.0f}px;height:{positions.height:.0f}px" data-radius="{AVATAR_R}" data-text-below="{TEXT_BELOW}" data-spouse-inset="{SPOUSE_INSET}" data-child-gap="{CHILD_GAP}">
@@ -133,6 +157,13 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
         {_generation_labels(graph, positions)}
         {_people_html(graph, positions, photos)}
       </div>
+    </div>
+    <div id="list-panel">
+      <input id="list-search" type="search" placeholder="Filter this list" aria-label="Filter the list">
+      <div id="list-groups"></div>
+    </div>
+    <div id="minimap" hidden>
+      <canvas id="map-canvas" width="168" height="112" aria-label="Overview map"></canvas>
     </div>
     <div class="legend" aria-hidden="true">
       <span class="legend-item">
@@ -149,12 +180,19 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
       </span>
     </div>
   </div>
+  <div id="path-bar">
+    <div id="path-crumbs" aria-label="How these people are related"></div>
+    <label class="compare">Compare with
+      <input id="compare" type="search" placeholder="Another person" autocomplete="off" aria-label="Compare with another person">
+      <ul id="compare-results" hidden></ul>
+    </label>
+  </div>
   <div class="toolbar" role="toolbar" aria-label="Tree view">
     <button type="button" id="zoom-out" aria-label="Zoom out">−</button>
     <span id="zoom-level">100%</span>
     <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
     <button type="button" id="fit">Fit</button>
-    <button type="button" id="reset">Everyone</button>
+    <button type="button" id="whole-tree" aria-pressed="false">Whole tree</button>
   </div>
   <div id="hover-card" hidden>
     <p class="card-name"></p>
@@ -164,6 +202,7 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
     <a class="card-link" hidden target="_blank" rel="noopener noreferrer">Profile</a>
   </div>
   <script id="tree-data" type="application/json">{data}</script>
+  <script src="assets/navigate.js"></script>
   <script src="assets/tree.js"></script>
 </body>
 </html>
@@ -193,6 +232,11 @@ def _payload(graph: Graph) -> dict:
             {"a": row.person_id, "b": row.related_id, "confirmed": row.confirmed}
             for row in visible_kinship(graph)
         ],
+        "people": {
+            person_id: {"name": person.display_name, "relation": label, "phrase": phrase}
+            for person_id, person in graph.people.items()
+            for label, phrase, _short in (describe(graph, person_id),)
+        },
     }
 
 

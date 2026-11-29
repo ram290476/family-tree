@@ -71,6 +71,10 @@ photos/haureesh.png
 
 This site is public. Do not put birthdates, ages, addresses, phone numbers, emails, locations, or Facebook or Instagram profile URLs in the spreadsheets. Private columns are ignored, those profile URLs are left off the page, and notes are scrubbed of the same kinds of details. The tests fail if any of that shows up in `site/`.
 
+## Using the page
+
+The tree opens on Ram at a readable zoom: his spouse beside him, parents and grandparents above, children below, and his siblings. Search a name to fly there. Home returns to Ram. Whole tree shows the current side at a small zoom. Ram's family leaves out Leela's parents and siblings; Leela's family leaves out Ram's parents. Cousins adds the wider family. List is the same people grouped by generation. The path under the tree is how the selected person connects to Ram, and Compare with draws that path between any two people. A dashed hop is unconfirmed.
+
 ## Build and test
 
 Python 3.12 is enough. The generator uses the standard library. Tests need pytest.

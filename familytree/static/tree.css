@@ -164,6 +164,10 @@ html.js #viewport { overflow: hidden; }
   stroke-dasharray: 5 4;
 }
 
+.edge.on-path { stroke: var(--accent); stroke-width: 2.6; }
+
+.person.on-path .avatar { box-shadow: 0 0 0 3px var(--accent); }
+
 .spouse-mark { fill: var(--spouse); }
 
 .family.tentative .edge,
@@ -275,8 +279,10 @@ html.js #viewport { overflow: hidden; }
 
 .legend {
   position: absolute;
-  top: 12px;
-  right: 14px;
+  top: auto;
+  bottom: 16px;
+  left: 12px;
+  right: auto;
   display: flex;
   gap: 14px;
   padding: 8px 12px;
@@ -386,4 +392,192 @@ html.js #viewport { overflow: hidden; }
 
 @media (prefers-reduced-motion: no-preference) {
   .person { transition: opacity 160ms ease; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+
+.search, .compare { position: relative; flex: 1; min-width: 140px; }
+
+.search input, .compare input, #list-search {
+  width: 100%;
+  border: 1px solid var(--line-soft);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 8px 14px;
+}
+
+#search-results, #compare-results {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--card);
+  border: 1px solid var(--line-soft);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+}
+
+#search-results[hidden], #compare-results[hidden] { display: none; }
+
+#search-results button, #compare-results button {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+#search-results button:hover, #compare-results button:hover { background: var(--line-soft); }
+
+.nav-controls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 14px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--card);
+}
+
+.chips, .stepper { display: flex; gap: 4px; align-items: center; flex: none; }
+
+.nav-controls button, .chips button, .stepper button {
+  border: 1px solid var(--line-soft);
+  background: var(--card);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.nav-controls button[aria-pressed="true"], .chips button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fffaf3;
+  border-color: var(--accent);
+}
+
+#path-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 72px;
+  z-index: 5;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+#path-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.crumb {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--serif);
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.hop { color: var(--muted); font-size: 12px; }
+.hop.unconfirmed {
+  border-bottom: 1px dashed var(--accent);
+  color: var(--accent);
+}
+
+.compare { max-width: 220px; flex: none; }
+
+#minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  padding: 6px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+#minimap[hidden] { display: none; }
+
+#map-canvas { display: block; width: 168px; height: 112px; cursor: pointer; }
+
+#list-panel {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: auto;
+  padding: 16px 16px 150px;
+  background: var(--bg);
+}
+
+body.show-list #list-panel { display: block; }
+
+#list-groups h2 {
+  margin: 18px 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.list-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--ink);
+  padding: 8px 0;
+  cursor: pointer;
+}
+
+.list-row .thumb, .list-row .avatar {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.list-row .avatar svg, .list-row .avatar img { width: 34px; height: 34px; }
+
+.list-row strong, .list-row em { display: block; }
+.list-row em { font-style: normal; color: var(--muted); font-size: 12px; }
+
+@media (max-width: 720px) {
+  .compare { display: none; }
+  #path-bar { left: 8px; right: 8px; bottom: 64px; }
+  .search { flex-basis: 100%; order: 3; }
 }

@@ -2,6 +2,7 @@
   "use strict";
 
   const data = JSON.parse(document.getElementById("tree-data").textContent);
+  const nav = FamilyNav.createNavigator(data);
   const viewport = document.getElementById("viewport");
   const canvas = document.getElementById("canvas");
   const svg = document.getElementById("edges");
@@ -10,210 +11,401 @@
   const textBelow = Number(canvas.dataset.textBelow);
   const spouseInset = Number(canvas.dataset.spouseInset);
   const childGap = Number(canvas.dataset.childGap);
-  const treeWidth = parseFloat(canvas.style.width);
-  const treeHeight = parseFloat(canvas.style.height);
 
   const parents = data.parents;
   const children = data.children;
   const spouses = data.spouses;
-  const ids = Object.keys(parents);
+  const ids = nav.ids;
+  const PITCH = 168;
+  const NODE = 144;
+  const HALF = NODE / 2;
+  const YSTEP = 228;
+  const SUBGAP = 36;
+  const PAD = 48;
+
   const collapsed = new Set();
-  let focusId = null;
-  let scale = 1;
+  let focusId = data.rootId;
+  let compareId = null;
+  let side = "all";
+  let mode = "hourglass";
+  let upGen = 2;
+  let downGen = 2;
+  let extended = false;
+  let scale = 0.9;
   let tx = 0;
   let ty = 0;
-  let userMoved = false;
+  let positions = {};
+  let layoutSize = { width: 800, height: 600 };
+  let searchTimer = null;
 
   document.documentElement.classList.add("js");
 
+  function nameOf(id) {
+    return nav.nameOf(id);
+  }
+
   function centerOf(id) {
-    const node = document.getElementById("p-" + id);
-    return { x: parseFloat(node.style.left), y: parseFloat(node.style.top) };
+    return positions[id] || { x: 0, y: 0 };
   }
 
   function applyTransform() {
     canvas.style.transform = "translate(" + tx + "px," + ty + "px) scale(" + scale + ")";
-    document.getElementById("zoom-level").textContent = Math.round(scale * 100) + "%";
+    const level = document.getElementById("zoom-level");
+    if (level) level.textContent = Math.round(scale * 100) + "%";
+    drawMap();
   }
 
-  function clampScale(value) {
-    return Math.min(2.4, Math.max(0.06, value));
+  function clampScale(value, floor) {
+    return Math.min(2.4, Math.max(floor == null ? 0.06 : floor, value));
   }
 
-  function zoomAt(clientX, clientY, next) {
-    const rect = viewport.getBoundingClientRect();
-    const px = clientX - rect.left;
-    const py = clientY - rect.top;
-    const worldX = (px - tx) / scale;
-    const worldY = (py - ty) / scale;
-    scale = clampScale(next);
-    tx = px - worldX * scale;
-    ty = py - worldY * scale;
-    applyTransform();
+  function poolForSide() {
+    if (side === "ram") return nav.side("ram");
+    if (side === "leela") return nav.side("leela");
+    return ids.slice();
   }
 
-  function fit() {
-    const pad = 28;
-    const availableW = Math.max(viewport.clientWidth - pad * 2, 80);
-    const availableH = Math.max(viewport.clientHeight - pad * 2, 80);
-    scale = clampScale(Math.min(availableW / treeWidth, availableH / treeHeight, 1.25));
-    tx = (viewport.clientWidth - treeWidth * scale) / 2;
-    ty = (viewport.clientHeight - treeHeight * scale) / 2;
-    applyTransform();
-  }
-
-  function centerOn(id) {
-    const point = centerOf(id);
-    tx = viewport.clientWidth / 2 - point.x * scale;
-    ty = viewport.clientHeight / 2 - point.y * scale;
-    applyTransform();
-  }
-
-  function hiddenSet() {
-    const memo = new Map();
-    function hiddenByParent(id) {
-      if (memo.has(id)) return memo.get(id);
-      memo.set(id, false);
-      let hidden = false;
-      for (const parent of parents[id] || []) {
-        if (collapsed.has(parent) || hiddenByParent(parent)) hidden = true;
-      }
-      memo.set(id, hidden);
-      return hidden;
+  function visibleIds() {
+    const pool = poolForSide();
+    let chosen;
+    if (mode === "everyone") {
+      chosen = pool.slice();
+    } else {
+      chosen = nav.hourglass(focusId, { up: upGen, down: downGen, extended: extended, pool: pool });
+      if (chosen.indexOf(focusId) < 0) chosen.push(focusId);
     }
-    const hidden = new Set();
-    for (const id of ids) {
-      if (hiddenByParent(id)) hidden.add(id);
-    }
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const id of ids) {
-        if (hidden.has(id)) continue;
-        const partners = spouses[id] || [];
-        if (!partners.length) continue;
-        const parentVisible = (parents[id] || []).some((parent) => !hidden.has(parent));
-        const childVisible = (children[id] || []).some((child) => !hidden.has(child));
-        const spouseVisible = partners.some((partner) => !hidden.has(partner));
-        if (!parentVisible && !childVisible && !spouseVisible) {
-          hidden.add(id);
-          grew = true;
+    return applyCollapse(chosen);
+  }
+
+  function applyCollapse(list) {
+    const current = {};
+    list.forEach(function (id) { current[id] = true; });
+    const keep = {};
+    keep[focusId] = true;
+    const stack = [focusId];
+    while (stack.length) {
+      const id = stack.pop();
+      (parents[id] || []).forEach(function (parent) {
+        if (current[parent] && !keep[parent]) {
+          keep[parent] = true;
+          stack.push(parent);
         }
-      }
+      });
     }
-    return hidden;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      Object.keys(current).forEach(function (id) {
+        if (keep[id]) return;
+        const blocked = (parents[id] || []).some(function (parent) {
+          return collapsed.has(parent) || !current[parent] && collapsed.has(parent);
+        });
+        const parentCollapsed = (parents[id] || []).some(function (parent) { return collapsed.has(parent); });
+        if (parentCollapsed) {
+          delete current[id];
+          changed = true;
+        }
+      });
+    }
+    return Object.keys(current);
   }
 
-  function branchOf(id) {
-    const set = new Set([id]);
-    const up = [id];
-    while (up.length) {
-      const current = up.pop();
-      for (const parent of parents[current] || []) {
-        if (!set.has(parent)) {
-          set.add(parent);
-          up.push(parent);
-        }
+  function layoutPeople(idList) {
+    const set = {};
+    idList.forEach(function (id) { set[id] = true; });
+    const gen = {};
+    gen[focusId] = 0;
+    for (let pass = 0; pass < idList.length + 2; pass += 1) {
+      let changed = false;
+      idList.forEach(function (id) {
+        if (gen[id] == null) return;
+        (spouses[id] || []).forEach(function (spouse) {
+          if (set[spouse] && gen[spouse] == null) { gen[spouse] = gen[id]; changed = true; }
+        });
+        (parents[id] || []).forEach(function (parent) {
+          if (set[parent] && gen[parent] == null) { gen[parent] = gen[id] - 1; changed = true; }
+        });
+        (children[id] || []).forEach(function (child) {
+          if (set[child] && gen[child] == null) { gen[child] = gen[id] + 1; changed = true; }
+        });
+      });
+      if (!changed) break;
+    }
+    idList.forEach(function (id) { if (gen[id] == null) gen[id] = 0; });
+
+    const byPerson = {};
+    const atoms = [];
+    const seen = {};
+    const ordered = idList.slice().sort(function (a, b) { return nameOf(a).localeCompare(nameOf(b)); });
+    ordered.forEach(function (start) {
+      if (seen[start] || !set[start]) return;
+      const members = [];
+      const stack = [start];
+      while (stack.length) {
+        const current = stack.pop();
+        if (seen[current] || !set[current]) continue;
+        seen[current] = true;
+        members.push(current);
+        (spouses[current] || []).forEach(function (spouse) {
+          if (set[spouse] && gen[spouse] === gen[current] && !seen[spouse]) stack.push(spouse);
+        });
       }
+      members.sort(function (a, b) {
+        if (a === focusId) return -1;
+        if (b === focusId) return 1;
+        const ap = (parents[a] || []).some(function (parent) { return set[parent]; }) ? 0 : 1;
+        const bp = (parents[b] || []).some(function (parent) { return set[parent]; }) ? 0 : 1;
+        if (ap !== bp) return ap - bp;
+        return nameOf(a).localeCompare(nameOf(b));
+      });
+      atoms.push(members);
+      members.forEach(function (id) { byPerson[id] = members; });
+    });
+
+    function parentAtom(id) {
+      const pars = (parents[id] || []).filter(function (parent) { return set[parent] && byPerson[parent]; });
+      if (!pars.length) return null;
+      return byPerson[pars[0]];
     }
-    const down = [id];
-    while (down.length) {
-      const current = down.pop();
-      for (const child of children[current] || []) {
-        if (!set.has(child)) {
-          set.add(child);
-          down.push(child);
-        }
+
+    function childAtoms(atom) {
+      const generation = gen[atom[0]];
+      const out = [];
+      const seenAtoms = [];
+      idList.forEach(function (id) {
+        if (gen[id] !== generation + 1) return;
+        if (parentAtom(id) !== atom) return;
+        const childAtom = byPerson[id];
+        if (seenAtoms.indexOf(childAtom) >= 0) return;
+        seenAtoms.push(childAtom);
+        out.push(childAtom);
+      });
+      out.sort(function (a, b) { return nameOf(a[0]).localeCompare(nameOf(b[0])); });
+      const focusIndex = out.findIndex(function (atom) { return atom.indexOf(focusId) >= 0; });
+      if (focusIndex > 0) {
+        const picked = out.splice(focusIndex, 1)[0];
+        out.splice(Math.floor(out.length / 2), 0, picked);
       }
+      return out;
     }
-    for (const person of Array.from(set)) {
-      for (const partner of spouses[person] || []) set.add(partner);
+
+    function place(atom) {
+      const kids = childAtoms(atom);
+      const pos = {};
+      if (!kids.length) {
+        const width = atom.length <= 1 ? NODE : (atom.length - 1) * PITCH + NODE;
+        const start = width / 2 - (atom.length - 1) * PITCH / 2;
+        atom.forEach(function (id, index) { pos[id] = start + index * PITCH; });
+        return { pos: pos, w: width };
+      }
+      let cursor = 0;
+      const mids = [];
+      kids.forEach(function (kid, index) {
+        if (index) cursor += SUBGAP;
+        const part = place(kid);
+        Object.keys(part.pos).forEach(function (id) { pos[id] = part.pos[id] + cursor; });
+        const xs = kid.map(function (id) { return pos[id]; });
+        mids.push(xs.reduce(function (sum, value) { return sum + value; }, 0) / xs.length);
+        cursor += part.w;
+      });
+      const mid = (mids[0] + mids[mids.length - 1]) / 2;
+      const start = mid - (atom.length - 1) * PITCH / 2;
+      atom.forEach(function (id, index) { pos[id] = start + index * PITCH; });
+      let left = Infinity;
+      let right = -Infinity;
+      Object.keys(pos).forEach(function (id) {
+        left = Math.min(left, pos[id] - HALF);
+        right = Math.max(right, pos[id] + HALF);
+      });
+      if (left) {
+        Object.keys(pos).forEach(function (id) { pos[id] -= left; });
+        right -= left;
+      }
+      return { pos: pos, w: right };
     }
-    return set;
+
+    const roots = atoms.filter(function (atom) { return !parentAtom(atom[0]); });
+    const local = {};
+    let cursor = 0;
+    roots.forEach(function (atom, index) {
+      if (index) cursor += SUBGAP + 24;
+      const part = place(atom);
+      Object.keys(part.pos).forEach(function (id) { local[id] = part.pos[id] + cursor; });
+      cursor += part.w;
+    });
+    idList.forEach(function (id) {
+      if (local[id] == null) local[id] = cursor + HALF;
+    });
+
+    const values = Object.keys(local).map(function (id) { return local[id]; });
+    const minX = values.length ? Math.min.apply(null, values) : 0;
+    const gutter = 150;
+    const shift = PAD + HALF + gutter - minX;
+    const minGen = Math.min.apply(null, idList.map(function (id) { return genOf(gen, id); }));
+    const x = {};
+    const y = {};
+    idList.forEach(function (id) {
+      x[id] = local[id] + shift;
+      y[id] = (gen[id] - minGen) * YSTEP + PAD + radius;
+    });
+    const width = Math.max.apply(null, idList.map(function (id) { return x[id]; })) + HALF + PAD;
+    const height = Math.max.apply(null, idList.map(function (id) { return y[id]; })) + radius + textBelow + PAD;
+    return { x: x, y: y, gen: gen, width: Math.max(width, 320), height: Math.max(height, 280) };
+  }
+
+  function genOf(gen, id) {
+    return gen[id];
+  }
+
+  function renderLayout(next, animate) {
+    positions = {};
+    Object.keys(next.x).forEach(function (id) {
+      positions[id] = { x: next.x[id], y: next.y[id] };
+    });
+    layoutSize = { width: next.width, height: next.height };
+    canvas.style.width = next.width + "px";
+    canvas.style.height = next.height + "px";
+    svg.setAttribute("viewBox", "0 0 " + next.width + " " + next.height);
+    svg.setAttribute("width", next.width);
+    svg.setAttribute("height", next.height);
+    const visible = {};
+    Object.keys(next.x).forEach(function (id) { visible[id] = true; });
+    document.querySelectorAll(".person").forEach(function (node) {
+      const id = node.dataset.id;
+      const show = Boolean(visible[id]);
+      node.classList.toggle("is-hidden", !show);
+      node.classList.toggle("is-focus", id === focusId);
+      node.classList.toggle("on-path", pathIds().indexOf(id) >= 0);
+      if (!show) return;
+      node.style.left = next.x[id].toFixed(1) + "px";
+      node.style.top = next.y[id].toFixed(1) + "px";
+      const toggle = node.querySelector(".branch-toggle");
+      if (toggle) {
+        const open = !collapsed.has(id);
+        toggle.textContent = open ? "Hide" : "Show";
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+    });
+    document.querySelectorAll(".gen-label").forEach(function (node) { node.remove(); });
+    const generations = {};
+    Object.keys(next.gen).forEach(function (id) {
+      generations[next.gen[id]] = next.y[id];
+    });
+    const focusGen = next.gen[focusId] || 0;
+    Object.keys(generations).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (key) {
+      const label = document.createElement("p");
+      label.className = "gen-label";
+      label.style.top = generations[key].toFixed(1) + "px";
+      label.textContent = generationLabel(Number(key) - focusGen);
+      canvas.appendChild(label);
+    });
+    drawEdges();
+    renderPath();
+    if (!animate) applyTransform();
+  }
+
+  function generationLabel(delta) {
+    if (delta === 0) return "This generation";
+    if (delta === -1) return "Parents";
+    if (delta === -2) return "Grandparents";
+    if (delta < -2) return "Earlier";
+    if (delta === 1) return "Children";
+    if (delta === 2) return "Grandchildren";
+    return "Later";
+  }
+
+  function pathIds() {
+    const goal = compareId || data.rootId;
+    if (!focusId) return [];
+    return nav.shortestPath(focusId, goal).ids;
   }
 
   function drawEdges() {
-    const hidden = hiddenSet();
+    const shown = {};
+    Object.keys(positions).forEach(function (id) { shown[id] = true; });
+    const hops = {};
+    const goal = compareId || data.rootId;
+    const path = focusId ? nav.shortestPath(focusId, goal) : { ids: [], unconfirmed: [] };
+    for (let index = 0; index < path.ids.length - 1; index += 1) {
+      const a = path.ids[index];
+      const b = path.ids[index + 1];
+      hops[a < b ? a + "|" + b : b + "|" + a] = true;
+    }
     const groups = new Map();
-    for (const child of ids) {
-      if (hidden.has(child)) continue;
-      const visibleParents = (parents[child] || []).filter((parent) => !hidden.has(parent));
-      if (!visibleParents.length) continue;
+    ids.forEach(function (child) {
+      if (!shown[child]) return;
+      const visibleParents = (parents[child] || []).filter(function (parent) { return shown[parent]; });
+      if (!visibleParents.length) return;
       visibleParents.sort();
-      const confirmed = visibleParents.every((parent) => data.parentConfirmed[parent + "|" + child] !== false);
+      const confirmed = visibleParents.every(function (parent) {
+        return data.parentConfirmed[parent + "|" + child] !== false;
+      });
       const key = visibleParents.join(",") + "|" + (confirmed ? "yes" : "no");
       if (!groups.has(key)) groups.set(key, { parents: visibleParents, children: [], confirmed: confirmed });
       groups.get(key).children.push(child);
-    }
-
+    });
     const markup = [];
-    groups.forEach((group) => {
-      group.children.sort((a, b) => centerOf(a).x - centerOf(b).x);
-      const css = group.confirmed ? "family" : "family tentative";
+    groups.forEach(function (group) {
+      group.children.sort(function (a, b) { return centerOf(a).x - centerOf(b).x; });
+      const onPath = group.parents.some(function (parent) {
+        return group.children.some(function (child) {
+          const key = parent < child ? parent + "|" + child : child + "|" + parent;
+          return hops[key];
+        });
+      });
       markup.push(
-        '<g class="' + css + '"><path class="edge parent" d="' + familyPath(group.parents, group.children) + '"/></g>'
+        '<g class="' + (group.confirmed ? "family" : "family tentative") + (onPath ? " on-path" : "") + '">' +
+          '<path class="edge parent' + (onPath ? " on-path" : "") + '" d="' + familyPath(group.parents, group.children) + '"/>' +
+        "</g>"
       );
     });
-
-    const seen = new Set();
-    for (const person of ids) {
-      for (const partner of spouses[person] || []) {
-        if (hidden.has(person) || hidden.has(partner)) continue;
+    const seen = {};
+    ids.forEach(function (person) {
+      (spouses[person] || []).forEach(function (partner) {
+        if (!shown[person] || !shown[partner]) return;
         const key = person < partner ? person + "|" + partner : partner + "|" + person;
-        if (seen.has(key)) continue;
-        seen.add(key);
+        if (seen[key]) return;
+        seen[key] = true;
         const confirmed = data.spouseConfirmed[key] !== false;
         const geometry = spouseGeometry(person, partner);
-        const css = confirmed ? "spouse-link" : "spouse-link tentative";
+        const onPath = Boolean(hops[key]);
         markup.push(
-          '<g class="' + css + '">' +
-            '<path class="edge spouse" d="' + geometry[0] + '"/>' +
-            '<path class="edge spouse" d="' + geometry[1] + '"/>' +
+          '<g class="' + (confirmed ? "spouse-link" : "spouse-link tentative") + (onPath ? " on-path" : "") + '">' +
+            '<path class="edge spouse' + (onPath ? " on-path" : "") + '" d="' + geometry[0] + '"/>' +
+            '<path class="edge spouse' + (onPath ? " on-path" : "") + '" d="' + geometry[1] + '"/>' +
             '<circle class="spouse-mark" cx="' + geometry[2].toFixed(1) + '" cy="' + geometry[3].toFixed(1) + '" r="3.4"/>' +
           "</g>"
         );
-      }
-    }
-    for (const link of data.kinship || []) {
-      if (hidden.has(link.a) || hidden.has(link.b)) continue;
+      });
+    });
+    (data.kinship || []).forEach(function (link) {
+      if (!shown[link.a] || !shown[link.b]) return;
+      const key = link.a < link.b ? link.a + "|" + link.b : link.b + "|" + link.a;
       markup.push(
-        '<g class="' + (link.confirmed ? "kinship" : "kinship tentative") + '">' +
+        '<g class="' + (link.confirmed ? "kinship" : "kinship tentative") + (hops[key] ? " on-path" : "") + '">' +
           '<path class="edge kinship" d="' + kinshipPath(link.a, link.b) + '"/>' +
         "</g>"
       );
-    }
+    });
     svg.innerHTML = markup.join("");
-    return hidden;
-  }
-
-  function kinshipPath(a, b) {
-    const first = centerOf(a);
-    const second = centerOf(b);
-    const bus = Math.max(first.y, second.y) + radius + textBelow + 12;
-    return (
-      "M " + first.x.toFixed(1) + " " + (first.y + radius + textBelow).toFixed(1) +
-      " L " + first.x.toFixed(1) + " " + bus.toFixed(1) +
-      " L " + second.x.toFixed(1) + " " + bus.toFixed(1) +
-      " L " + second.x.toFixed(1) + " " + (second.y + radius + textBelow).toFixed(1)
-    );
   }
 
   function familyPath(parentIds, childIds) {
     const parentPoints = parentIds.map(centerOf);
     const childPoints = childIds.map(centerOf);
-    const anchorX = parentPoints.reduce((sum, point) => sum + point.x, 0) / parentPoints.length;
-    const anchorY = Math.max.apply(null, parentPoints.map((point) => point.y + radius + textBelow));
-    const childTop = Math.min.apply(null, childPoints.map((point) => point.y - radius - childGap));
-    const lane = parentIds.join("").split("").reduce((sum, char) => sum + char.charCodeAt(0), 0) % 3;
+    const anchorX = parentPoints.reduce(function (sum, point) { return sum + point.x; }, 0) / parentPoints.length;
+    const anchorY = Math.max.apply(null, parentPoints.map(function (point) { return point.y + radius + textBelow; }));
+    const childTop = Math.min.apply(null, childPoints.map(function (point) { return point.y - radius - childGap; }));
+    const lane = parentIds.join("").split("").reduce(function (sum, char) { return sum + char.charCodeAt(0); }, 0) % 3;
     const busY = anchorY + Math.max((childTop - anchorY) * (0.38 + 0.14 * lane), 16);
-    const xs = childPoints.map((point) => point.x);
+    const xs = childPoints.map(function (point) { return point.x; });
     const left = Math.min(anchorX, Math.min.apply(null, xs));
     const right = Math.max(anchorX, Math.max.apply(null, xs));
     const commands = ["M " + anchorX.toFixed(1) + " " + anchorY.toFixed(1) + " L " + anchorX.toFixed(1) + " " + busY.toFixed(1)];
     if (right - left > 0.5) {
       commands.push("M " + left.toFixed(1) + " " + busY.toFixed(1) + " L " + right.toFixed(1) + " " + busY.toFixed(1));
     }
-    childPoints.forEach((point) => {
+    childPoints.forEach(function (point) {
       commands.push("M " + point.x.toFixed(1) + " " + busY.toFixed(1) + " L " + point.x.toFixed(1) + " " + (point.y - radius - childGap).toFixed(1));
     });
     return commands.join(" ");
@@ -244,55 +436,43 @@
     return [segment(1), segment(-1), (sx + ex) / 2, (sy + ey) / 2];
   }
 
-  function applyPeople(hidden) {
-    const branch = focusId ? branchOf(focusId) : null;
-    document.querySelectorAll(".person").forEach((node) => {
-      const id = node.dataset.id;
-      node.classList.toggle("is-hidden", hidden.has(id));
-      node.classList.toggle("is-dim", Boolean(branch) && !hidden.has(id) && !branch.has(id));
-      node.classList.toggle("is-focus", id === focusId);
-      const toggle = node.querySelector(".branch-toggle");
-      if (toggle) {
-        const open = !collapsed.has(id);
-        toggle.textContent = open ? "Hide" : "Show";
-        toggle.setAttribute("aria-expanded", open ? "true" : "false");
-        toggle.setAttribute("aria-label", open ? "Hide branch" : "Show branch");
-      }
-    });
-  }
-
-  function refresh() {
-    applyPeople(drawEdges());
+  function kinshipPath(a, b) {
+    const first = centerOf(a);
+    const second = centerOf(b);
+    const bus = Math.max(first.y, second.y) + radius + textBelow + 12;
+    return (
+      "M " + first.x.toFixed(1) + " " + (first.y + radius + textBelow).toFixed(1) +
+      " L " + first.x.toFixed(1) + " " + bus.toFixed(1) +
+      " L " + second.x.toFixed(1) + " " + bus.toFixed(1) +
+      " L " + second.x.toFixed(1) + " " + (second.y + radius + textBelow).toFixed(1)
+    );
   }
 
   function showCard(id) {
     const node = document.getElementById("p-" + id);
+    if (!node) return;
     card.hidden = false;
     card.querySelector(".card-name").textContent = node.dataset.name;
-    card.querySelector(".card-relation").textContent = node.dataset.phrase;
+    const other = focusId === id ? data.rootId : focusId;
+    const stored = data.people && data.people[id];
+    card.querySelector(".card-relation").textContent = other === data.rootId && stored && stored.phrase
+      ? stored.phrase
+      : nav.relationTo(id, other);
     const notes = node.dataset.notes || "";
     const notesNode = card.querySelector(".card-notes");
     notesNode.hidden = !notes;
     notesNode.textContent = notes;
-    const source = node.dataset.source || "";
     const sourceNode = card.querySelector(".card-source");
-    sourceNode.hidden = !source;
-    sourceNode.textContent = source ? source.charAt(0).toUpperCase() + source.slice(1) : "";
+    sourceNode.hidden = true;
     const link = card.querySelector(".card-link");
-    const profile = node.dataset.profile || "";
-    if (profile.indexOf("http://") === 0 || profile.indexOf("https://") === 0) {
-      link.hidden = false;
-      link.href = profile;
-    } else {
-      link.hidden = true;
-      link.removeAttribute("href");
-    }
+    link.hidden = true;
+    link.removeAttribute("href");
     const rect = node.getBoundingClientRect();
     const width = card.offsetWidth;
     const height = card.offsetHeight;
     let left = rect.right + 12;
     let top = rect.top;
-    if (left + width > window.innerWidth - 12) left = rect.left - width - 12;
+    if (left + width > window.innerWidth - 12) left = Math.max(12, rect.left - width - 12);
     if (top + height > window.innerHeight - 12) top = window.innerHeight - height - 12;
     card.style.left = Math.max(12, left) + "px";
     card.style.top = Math.max(12, top) + "px";
@@ -302,62 +482,396 @@
     card.hidden = true;
   }
 
-  function focusPerson(id) {
-    if (collapsed.has(id)) collapsed.delete(id);
-    focusId = id;
-    userMoved = true;
-    refresh();
-    centerOn(id);
+  function renderPath() {
+    const bar = document.getElementById("path-bar");
+    const crumbs = document.getElementById("path-crumbs");
+    if (!bar || !crumbs || !focusId) return;
+    const goal = compareId || data.rootId;
+    const path = nav.shortestPath(focusId, goal);
+    let chain = path.ids.slice();
+    let flags = path.unconfirmed.slice();
+    if (chain.length && chain[chain.length - 1] === data.rootId && chain[0] !== data.rootId) {
+      chain.reverse();
+      flags.reverse();
+    }
+    crumbs.innerHTML = "";
+    if (!chain.length) {
+      crumbs.textContent = "No link between these two yet.";
+      return;
+    }
+    chain.forEach(function (id, index) {
+      if (index) {
+        const hop = document.createElement("span");
+        hop.className = "hop" + (flags[index - 1] ? " unconfirmed" : "");
+        hop.textContent = flags[index - 1] ? "unconfirmed" : "→";
+        crumbs.appendChild(hop);
+      }
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "crumb";
+      button.dataset.id = id;
+      button.textContent = nameOf(id);
+      button.addEventListener("click", function () { selectPerson(id, true); });
+      crumbs.appendChild(button);
+    });
+  }
+
+  function reflow(animateTarget) {
+    const shown = visibleIds();
+    const laid = layoutPeople(shown);
+    renderLayout(laid, Boolean(animateTarget));
+    if (animateTarget) flyTo(animateTarget, mode === "everyone" ? null : 0.9);
+    else centerOn(focusId, mode === "everyone" ? null : 0.9, false);
+    updateControls();
+    if (document.body.classList.contains("show-list")) renderList();
+  }
+
+  function centerOn(id, targetScale, animate) {
+    if (!positions[id]) return;
+    const next = targetScale == null ? scale : targetScale;
+    const nx = viewport.clientWidth / 2 - positions[id].x * next;
+    const ny = viewport.clientHeight / 2 - positions[id].y * next;
+    if (animate) {
+      canvas.style.transition = "transform 480ms ease";
+      scale = next;
+      tx = nx;
+      ty = ny;
+      applyTransform();
+      window.setTimeout(function () { canvas.style.transition = ""; }, 500);
+    } else {
+      canvas.style.transition = "";
+      scale = next;
+      tx = nx;
+      ty = ny;
+      applyTransform();
+    }
+  }
+
+  function flyTo(id, targetScale) {
+    centerOn(id, targetScale || 0.9, true);
     showCard(id);
   }
 
-  document.querySelectorAll(".person-main").forEach((button) => {
+  function selectPerson(id, fromSearch) {
+    if (collapsed.has(id)) collapsed.delete(id);
+    focusId = id;
+    mode = "hourglass";
+    const pool = poolForSide();
+    if (pool.indexOf(id) < 0) side = "all";
+    reflow(fromSearch ? id : id);
+    showCard(id);
+    hideSuggestions();
+  }
+
+  function fitView() {
+    const floor = mode === "everyone" ? 0.06 : 0.5;
+    const pad = 28;
+    const availableW = Math.max(viewport.clientWidth - pad * 2, 80);
+    const availableH = Math.max(viewport.clientHeight - pad * 2, 80);
+    scale = clampScale(Math.min(availableW / layoutSize.width, availableH / layoutSize.height, 1.25), floor);
+    tx = (viewport.clientWidth - layoutSize.width * scale) / 2;
+    ty = (viewport.clientHeight - layoutSize.height * scale) / 2;
+    canvas.style.transition = "";
+    applyTransform();
+  }
+
+  function updateControls() {
+    document.querySelectorAll("[data-side]").forEach(function (button) {
+      button.setAttribute("aria-pressed", button.dataset.side === side ? "true" : "false");
+    });
+    const upLabel = document.getElementById("gen-up-label");
+    const downLabel = document.getElementById("gen-down-label");
+    if (upLabel) upLabel.textContent = upGen + " up";
+    if (downLabel) downLabel.textContent = downGen + " down";
+    const extendedButton = document.getElementById("extended");
+    if (extendedButton) extendedButton.setAttribute("aria-pressed", extended ? "true" : "false");
+    const whole = document.getElementById("whole-tree");
+    if (whole) whole.setAttribute("aria-pressed", mode === "everyone" ? "true" : "false");
+    const listButton = document.getElementById("list-toggle");
+    if (listButton) listButton.setAttribute("aria-pressed", document.body.classList.contains("show-list") ? "true" : "false");
+    const mapButton = document.getElementById("map-toggle");
+    const map = document.getElementById("minimap");
+    if (mapButton && map) mapButton.setAttribute("aria-pressed", map.hidden ? "false" : "true");
+  }
+
+  function drawMap() {
+    const map = document.getElementById("map-canvas");
+    if (!map || document.getElementById("minimap").hidden) return;
+    const ctx = map.getContext("2d");
+    const width = map.width;
+    const height = map.height;
+    ctx.clearRect(0, 0, width, height);
+    const worldW = Math.max(layoutSize.width, 1);
+    const worldH = Math.max(layoutSize.height, 1);
+    const fit = Math.min(width / worldW, height / worldH);
+    ctx.fillStyle = "#8d3d2c";
+    Object.keys(positions).forEach(function (id) {
+      const point = positions[id];
+      ctx.beginPath();
+      ctx.arc(point.x * fit, point.y * fit, id === focusId ? 3.2 : 2, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    const view = {
+      x: -tx / scale,
+      y: -ty / scale,
+      w: viewport.clientWidth / scale,
+      h: viewport.clientHeight / scale
+    };
+    ctx.strokeStyle = "#241c16";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(view.x * fit, view.y * fit, view.w * fit, view.h * fit);
+    map.dataset.fit = String(fit);
+  }
+
+  function panFromMap(clientX, clientY) {
+    const map = document.getElementById("map-canvas");
+    const rect = map.getBoundingClientRect();
+    const fit = Number(map.dataset.fit) || 1;
+    const worldX = (clientX - rect.left) * (map.width / rect.width) / fit;
+    const worldY = (clientY - rect.top) * (map.height / rect.height) / fit;
+    tx = viewport.clientWidth / 2 - worldX * scale;
+    ty = viewport.clientHeight / 2 - worldY * scale;
+    applyTransform();
+  }
+
+  function suggestions(query) {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    return ids.filter(function (id) {
+      return nameOf(id).toLowerCase().indexOf(needle) >= 0;
+    }).slice(0, 8);
+  }
+
+  function hideSuggestions() {
+    const list = document.getElementById("search-results");
+    if (list) list.hidden = true;
+    const compareList = document.getElementById("compare-results");
+    if (compareList) compareList.hidden = true;
+  }
+
+  function showSuggestions(input, list, onPick) {
+    const matches = suggestions(input.value);
+    list.innerHTML = "";
+    if (!matches.length) {
+      list.hidden = true;
+      return;
+    }
+    matches.forEach(function (id) {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = nameOf(id);
+      button.addEventListener("click", function () { onPick(id); });
+      item.appendChild(button);
+      list.appendChild(item);
+    });
+    list.hidden = false;
+  }
+
+  function renderList() {
+    const host = document.getElementById("list-groups");
+    const query = (document.getElementById("list-search").value || "").trim().toLowerCase();
+    if (!host) return;
+    const shown = visibleIds();
+    const laid = layoutPeople(shown);
+    const groups = {};
+    shown.forEach(function (id) {
+      if (query && nameOf(id).toLowerCase().indexOf(query) < 0) return;
+      const key = laid.gen[id];
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(id);
+    });
+    host.innerHTML = "";
+    Object.keys(groups).sort(function (a, b) { return Number(a) - Number(b); }).forEach(function (key) {
+      const heading = document.createElement("h2");
+      heading.textContent = generationLabel(Number(key) - (laid.gen[focusId] || 0));
+      host.appendChild(heading);
+      groups[key].sort(function (a, b) { return nameOf(a).localeCompare(nameOf(b)); }).forEach(function (id) {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = "list-row";
+        const node = document.getElementById("p-" + id);
+        const thumb = node ? node.querySelector(".avatar").cloneNode(true) : document.createElement("span");
+        thumb.classList.add("thumb");
+        const text = document.createElement("span");
+        const title = document.createElement("strong");
+        title.textContent = nameOf(id);
+        const relation = document.createElement("em");
+        relation.textContent = nav.relationTo(id, focusId);
+        text.appendChild(title);
+        text.appendChild(relation);
+        row.appendChild(thumb);
+        row.appendChild(text);
+        row.addEventListener("click", function () {
+          document.body.classList.remove("show-list");
+          updateControls();
+          selectPerson(id, true);
+        });
+        host.appendChild(row);
+      });
+    });
+  }
+
+  document.querySelectorAll(".person-main").forEach(function (button) {
     const node = button.closest(".person");
-    button.addEventListener("click", (event) => {
+    button.addEventListener("click", function (event) {
       event.stopPropagation();
-      focusPerson(node.dataset.id);
+      selectPerson(node.dataset.id, true);
     });
-    button.addEventListener("pointerenter", () => showCard(node.dataset.id));
-    button.addEventListener("pointerleave", () => {
-      if (focusId !== node.dataset.id) hideCard();
+    button.addEventListener("dblclick", function (event) {
+      event.stopPropagation();
+      focusId = node.dataset.id;
+      reflow(null);
+      centerOn(node.dataset.id, 1, true);
+      showCard(node.dataset.id);
     });
-    button.addEventListener("focus", () => showCard(node.dataset.id));
+    let lastTap = 0;
+    button.addEventListener("pointerup", function (event) {
+      if (event.pointerType === "mouse") return;
+      const now = Date.now();
+      if (now - lastTap < 320) {
+        centerOn(node.dataset.id, 1, true);
+      }
+      lastTap = now;
+    });
   });
 
-  document.querySelectorAll(".branch-toggle").forEach((button) => {
-    button.addEventListener("click", (event) => {
+  document.querySelectorAll(".branch-toggle").forEach(function (button) {
+    button.addEventListener("click", function (event) {
       event.stopPropagation();
       const id = button.dataset.branch;
       if (collapsed.has(id)) collapsed.delete(id);
       else collapsed.add(id);
-      userMoved = true;
-      refresh();
+      reflow(null);
+      centerOn(focusId, scale, false);
     });
   });
 
-  viewport.addEventListener("click", (event) => {
-    if (event.target.closest(".person")) return;
-    focusId = null;
-    hideCard();
-    refresh();
+  document.querySelectorAll("[data-side]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      side = button.dataset.side;
+      if (poolForSide().indexOf(focusId) < 0) {
+        focusId = side === "leela" ? "leela" : data.rootId;
+      }
+      reflow(focusId);
+    });
   });
 
+  document.getElementById("gen-up-less").addEventListener("click", function () {
+    upGen = Math.max(0, upGen - 1);
+    mode = "hourglass";
+    reflow(focusId);
+  });
+  document.getElementById("gen-up-more").addEventListener("click", function () {
+    upGen = Math.min(6, upGen + 1);
+    mode = "hourglass";
+    reflow(focusId);
+  });
+  document.getElementById("gen-down-less").addEventListener("click", function () {
+    downGen = Math.max(0, downGen - 1);
+    mode = "hourglass";
+    reflow(focusId);
+  });
+  document.getElementById("gen-down-more").addEventListener("click", function () {
+    downGen = Math.min(6, downGen + 1);
+    mode = "hourglass";
+    reflow(focusId);
+  });
+  document.getElementById("extended").addEventListener("click", function () {
+    extended = !extended;
+    mode = "hourglass";
+    reflow(focusId);
+  });
+  document.getElementById("whole-tree").addEventListener("click", function () {
+    mode = mode === "everyone" ? "hourglass" : "everyone";
+    reflow(mode === "hourglass" ? focusId : null);
+    if (mode === "everyone") fitView();
+  });
+  document.getElementById("home").addEventListener("click", function () {
+    focusId = data.rootId;
+    compareId = null;
+    mode = "hourglass";
+    upGen = 2;
+    downGen = 2;
+    const compare = document.getElementById("compare");
+    if (compare) compare.value = "";
+    reflow(data.rootId);
+  });
+  document.getElementById("list-toggle").addEventListener("click", function () {
+    document.body.classList.toggle("show-list");
+    updateControls();
+    if (document.body.classList.contains("show-list")) renderList();
+  });
+  document.getElementById("map-toggle").addEventListener("click", function () {
+    const map = document.getElementById("minimap");
+    map.hidden = !map.hidden;
+    updateControls();
+    drawMap();
+  });
+  document.getElementById("list-search").addEventListener("input", renderList);
+
+  const search = document.getElementById("search");
+  const searchResults = document.getElementById("search-results");
+  search.addEventListener("input", function () {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(function () {
+      showSuggestions(search, searchResults, function (id) {
+        search.value = nameOf(id);
+        selectPerson(id, true);
+      });
+    }, 40);
+  });
+  const compare = document.getElementById("compare");
+  const compareResults = document.getElementById("compare-results");
+  compare.addEventListener("input", function () {
+    showSuggestions(compare, compareResults, function (id) {
+      compare.value = nameOf(id);
+      compareId = id;
+      compareResults.hidden = true;
+      renderLayout(layoutPeople(visibleIds()), false);
+      showCard(focusId);
+    });
+  });
+
+  document.getElementById("zoom-in").addEventListener("click", function () {
+    const rect = viewport.getBoundingClientRect();
+    zoomAt(rect.left + viewport.clientWidth / 2, rect.top + viewport.clientHeight / 2, scale * 1.15);
+  });
+  document.getElementById("zoom-out").addEventListener("click", function () {
+    const rect = viewport.getBoundingClientRect();
+    zoomAt(rect.left + viewport.clientWidth / 2, rect.top + viewport.clientHeight / 2, scale / 1.15);
+  });
+  document.getElementById("fit").addEventListener("click", fitView);
+
+  function zoomAt(clientX, clientY, next) {
+    const rect = viewport.getBoundingClientRect();
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const worldX = (px - tx) / scale;
+    const worldY = (py - ty) / scale;
+    scale = clampScale(next, mode === "everyone" ? 0.06 : 0.2);
+    tx = px - worldX * scale;
+    ty = py - worldY * scale;
+    canvas.style.transition = "";
+    applyTransform();
+  }
+
+  viewport.addEventListener("wheel", function (event) {
+    event.preventDefault();
+    const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
+    zoomAt(event.clientX, event.clientY, scale * factor);
+  }, { passive: false });
+
   let drag = null;
-  viewport.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 && event.pointerType === "mouse") return;
-    if (event.target.closest("button")) return;
-    drag = { x: event.clientX, y: event.clientY, tx: tx, ty: ty, moved: false, id: event.pointerId };
-    viewport.setPointerCapture(event.pointerId);
+  viewport.addEventListener("pointerdown", function (event) {
+    if (event.target.closest("button, input, a")) return;
+    drag = { x: event.clientX, y: event.clientY, tx: tx, ty: ty, id: event.pointerId };
     viewport.classList.add("is-grabbing");
   });
-  viewport.addEventListener("pointermove", (event) => {
+  viewport.addEventListener("pointermove", function (event) {
     if (!drag || drag.id !== event.pointerId) return;
-    const dx = event.clientX - drag.x;
-    const dy = event.clientY - drag.y;
-    if (Math.hypot(dx, dy) > 4) drag.moved = true;
-    tx = drag.tx + dx;
-    ty = drag.ty + dy;
-    userMoved = true;
+    tx = drag.tx + (event.clientX - drag.x);
+    ty = drag.ty + (event.clientY - drag.y);
     applyTransform();
   });
   function endDrag(event) {
@@ -368,74 +882,71 @@
   viewport.addEventListener("pointerup", endDrag);
   viewport.addEventListener("pointercancel", endDrag);
 
+  const mapCanvas = document.getElementById("map-canvas");
+  let mapDrag = false;
+  mapCanvas.addEventListener("pointerdown", function (event) {
+    mapDrag = true;
+    mapCanvas.setPointerCapture(event.pointerId);
+    panFromMap(event.clientX, event.clientY);
+  });
+  mapCanvas.addEventListener("pointermove", function (event) {
+    if (!mapDrag) return;
+    panFromMap(event.clientX, event.clientY);
+  });
+  mapCanvas.addEventListener("pointerup", function () { mapDrag = false; });
+
   const pinches = new Map();
-  viewport.addEventListener("pointerdown", (event) => {
+  let pinch = null;
+  viewport.addEventListener("pointerdown", function (event) {
     pinches.set(event.pointerId, { x: event.clientX, y: event.clientY });
   });
-  viewport.addEventListener("pointerup", (event) => pinches.delete(event.pointerId));
-  viewport.addEventListener("pointercancel", (event) => pinches.delete(event.pointerId));
-  let pinch = null;
-  viewport.addEventListener("pointermove", (event) => {
+  viewport.addEventListener("pointerup", function (event) { pinches.delete(event.pointerId); pinch = null; });
+  viewport.addEventListener("pointercancel", function (event) { pinches.delete(event.pointerId); pinch = null; });
+  viewport.addEventListener("pointermove", function (event) {
     if (!pinches.has(event.pointerId)) return;
     pinches.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const points = Array.from(pinches.values());
-    if (points.length < 2) {
-      pinch = null;
-      return;
-    }
+    if (points.length < 2) { pinch = null; return; }
     const dist = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
     const midX = (points[0].x + points[1].x) / 2;
     const midY = (points[0].y + points[1].y) / 2;
-    if (!pinch) {
-      pinch = { dist: dist, scale: scale };
-      return;
-    }
-    userMoved = true;
+    if (!pinch) { pinch = { dist: dist, scale: scale }; return; }
     zoomAt(midX, midY, pinch.scale * (dist / pinch.dist));
   });
 
-  viewport.addEventListener("wheel", (event) => {
-    event.preventDefault();
-    const factor = event.deltaY < 0 ? 1.08 : 1 / 1.08;
-    userMoved = true;
-    zoomAt(event.clientX, event.clientY, scale * factor);
-  }, { passive: false });
-
-  document.getElementById("zoom-in").addEventListener("click", () => {
-    userMoved = true;
-    zoomAt(viewport.clientWidth / 2 + viewport.getBoundingClientRect().left, viewport.clientHeight / 2 + viewport.getBoundingClientRect().top, scale * 1.15);
-  });
-  document.getElementById("zoom-out").addEventListener("click", () => {
-    userMoved = true;
-    zoomAt(viewport.clientWidth / 2 + viewport.getBoundingClientRect().left, viewport.clientHeight / 2 + viewport.getBoundingClientRect().top, scale / 1.15);
-  });
-  document.getElementById("fit").addEventListener("click", () => {
-    userMoved = false;
-    fit();
-  });
-  document.getElementById("reset").addEventListener("click", () => {
-    collapsed.clear();
-    focusId = null;
-    hideCard();
-    refresh();
-    userMoved = false;
-    fit();
-  });
-
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", function (event) {
+    if (event.target.closest("input, textarea")) {
+      if (event.key === "Escape") {
+        event.target.blur();
+        hideSuggestions();
+      }
+      return;
+    }
     if (event.key === "Escape") {
-      focusId = null;
+      compareId = null;
+      const compareInput = document.getElementById("compare");
+      if (compareInput) compareInput.value = "";
       hideCard();
-      refresh();
+      renderPath();
+      drawEdges();
     } else if (event.key === "+" || event.key === "=") {
-      userMoved = true;
       zoomAt(window.innerWidth / 2, window.innerHeight / 2, scale * 1.15);
     } else if (event.key === "-" || event.key === "_") {
-      userMoved = true;
       zoomAt(window.innerWidth / 2, window.innerHeight / 2, scale / 1.15);
     } else if (event.key === "0") {
-      userMoved = false;
-      fit();
+      fitView();
+    } else if (event.key === "ArrowLeft") {
+      tx += 72;
+      applyTransform();
+    } else if (event.key === "ArrowRight") {
+      tx -= 72;
+      applyTransform();
+    } else if (event.key === "ArrowUp") {
+      ty += 72;
+      applyTransform();
+    } else if (event.key === "ArrowDown") {
+      ty -= 72;
+      applyTransform();
     }
   });
 
@@ -445,18 +956,19 @@
     themeButton.textContent = dark ? "Light" : "Dark";
     themeButton.setAttribute("aria-label", dark ? "Use light mode" : "Use dark mode");
   }
-  themeButton.addEventListener("click", () => {
+  themeButton.addEventListener("click", function () {
     const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
-    try { localStorage.setItem("theme", next); } catch (err) {}
+    try { localStorage.setItem("theme", next); } catch (err) { /* keep the toggle usable */ }
     syncThemeButton();
   });
   syncThemeButton();
 
-  window.addEventListener("resize", () => {
-    if (!userMoved) fit();
-  });
+  const minimap = document.getElementById("minimap");
+  if (window.innerWidth < 720) minimap.hidden = true;
+  else minimap.hidden = false;
 
-  refresh();
-  fit();
+  reflow(null);
+  centerOn(focusId, 0.9, false);
+  updateControls();
 })();
