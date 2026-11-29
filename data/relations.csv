@@ -1,0 +1,10 @@
+person_id,relation,related_id,confirmed
+ram,parent,father,yes
+ram,parent,mother,yes
+brother,parent,father,yes
+brother,parent,mother,yes
+father,spouse,mother,yes
+ram,spouse,wife,yes
+ram,child,haureesh,yes
+wife,child,haureesh,yes
+brother,sibling,ram,yes
