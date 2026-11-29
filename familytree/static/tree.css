@@ -538,7 +538,7 @@ html.js #viewport { overflow: hidden; }
   display: none;
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 7;
   overflow: auto;
   padding: 16px 16px 150px;
   background: var(--bg);
@@ -571,7 +571,14 @@ body.show-list #list-panel { display: block; }
 .list-row .thumb, .list-row .avatar {
   width: 40px;
   height: 40px;
+  margin: 0;
   flex: none;
+}
+
+.list-row > span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
 }
 
 .list-row .avatar svg, .list-row .avatar img { width: 34px; height: 34px; }

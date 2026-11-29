@@ -818,7 +818,10 @@
   document.getElementById("list-toggle").addEventListener("click", function () {
     document.body.classList.toggle("show-list");
     updateControls();
-    if (document.body.classList.contains("show-list")) renderList();
+    if (document.body.classList.contains("show-list")) {
+      hideCard();
+      renderList();
+    }
   });
   document.getElementById("map-toggle").addEventListener("click", function () {
     const map = document.getElementById("minimap");
