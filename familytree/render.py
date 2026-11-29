@@ -146,12 +146,15 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
     </div>
     <button type="button" id="extended" aria-pressed="false">Cousins</button>
     <button type="button" id="list-toggle" aria-pressed="false">List</button>
+    <button type="button" id="fan-toggle" aria-pressed="false">Fan</button>
+    <button type="button" id="fan-descendants" aria-pressed="false">Descendants</button>
     <button type="button" id="map-toggle" aria-pressed="false">Map</button>
     <button type="button" id="home">Home</button>
   </div>
   <div id="stage">
     <div id="viewport">
       <div id="canvas" style="width:{positions.width:.0f}px;height:{positions.height:.0f}px" data-radius="{AVATAR_R}" data-text-below="{TEXT_BELOW}" data-spouse-inset="{SPOUSE_INSET}" data-child-gap="{CHILD_GAP}">
+        <svg id="fan-chart" hidden aria-label="Ancestor fan"></svg>
         <svg id="edges" viewBox="0 0 {positions.width:.0f} {positions.height:.0f}" width="{positions.width:.0f}" height="{positions.height:.0f}" aria-hidden="true">
           {_edges_svg(graph, positions)}
         </svg>

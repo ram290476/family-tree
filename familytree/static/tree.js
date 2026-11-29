@@ -483,6 +483,11 @@
       instagramLink.hidden = true;
       instagramLink.removeAttribute("href");
     }
+    if (document.body.classList.contains("show-fan")) {
+      card.style.left = "16px";
+      card.style.top = "12px";
+      return;
+    }
     const rect = node.getBoundingClientRect();
     const width = card.offsetWidth;
     const height = card.offsetHeight;
@@ -571,16 +576,162 @@
   function selectPerson(id, fromSearch) {
     if (collapsed.has(id)) collapsed.delete(id);
     focusId = id;
-    mode = "hourglass";
     const pool = poolForSide();
     if (pool.indexOf(id) < 0) side = "all";
+    const searchBox = document.getElementById("search");
+    if (searchBox) searchBox.value = nameOf(id);
+    hideSuggestions();
+    if (document.body.classList.contains("show-fan")) {
+      drawFan();
+      showCard(id);
+      renderPath();
+      updateControls();
+      return;
+    }
+    mode = "hourglass";
     reflow(fromSearch ? id : id);
     showCard(id);
-    hideSuggestions();
+  }
+
+  function fanOn() {
+    return document.body.classList.contains("show-fan");
+  }
+
+  function polar(cx, cy, radiusPx, fraction, lower) {
+    const angle = lower ? Math.PI + fraction * Math.PI : Math.PI - fraction * Math.PI;
+    return { x: cx + radiusPx * Math.cos(angle), y: cy - radiusPx * Math.sin(angle) };
+  }
+
+  function sectorPath(cx, cy, inner, outer, start, end, lower) {
+    const a = polar(cx, cy, outer, start, lower);
+    const b = polar(cx, cy, outer, end, lower);
+    const c = polar(cx, cy, inner, end, lower);
+    const d = polar(cx, cy, inner, start, lower);
+    const large = end - start > 0.5 ? 1 : 0;
+    const sweep = lower ? 1 : 0;
+    return (
+      "M " + a.x.toFixed(1) + " " + a.y.toFixed(1) +
+      " A " + outer + " " + outer + " 0 " + large + " " + sweep + " " + b.x.toFixed(1) + " " + b.y.toFixed(1) +
+      " L " + c.x.toFixed(1) + " " + c.y.toFixed(1) +
+      " A " + inner + " " + inner + " 0 " + large + " " + (sweep ? 0 : 1) + " " + d.x.toFixed(1) + " " + d.y.toFixed(1) +
+      " Z"
+    );
+  }
+
+  function photoOf(id) {
+    const image = document.querySelector("#p-" + id + " img");
+    return image ? image.getAttribute("src") : "";
+  }
+
+  function initialsOf(label) {
+    const cleaned = label.replace(/\(née [^)]*\)/i, " ").replace(/[()]/g, " ");
+    const parts = cleaned.split(/\s+/).filter(function (part) { return part && /[A-Za-z]/.test(part.charAt(0)); });
+    if (!parts.length) return "?";
+    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
+    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+  }
+
+  function drawFan() {
+    const chart = document.getElementById("fan-chart");
+    const spec = nav.fanChart(focusId);
+    const showDown = document.getElementById("fan-descendants").getAttribute("aria-pressed") === "true";
+    const rings = Math.max(spec.maxGeneration, 1);
+    const downRings = showDown ? Math.max(spec.descendantGenerations, 0) : 0;
+    const ring = Math.max(62, Math.min(96, 320 / rings));
+    const core = 58;
+    const outer = core + rings * ring;
+    const lowerOuter = downRings ? core + downRings * ring : 0;
+    const pad = 28;
+    const width = Math.ceil(outer * 2 + pad * 2);
+    const cx = width / 2;
+    const cy = pad + outer;
+    const height = Math.ceil(showDown ? cy + lowerOuter + pad : cy + core + 36);
+    chart.setAttribute("viewBox", "0 0 " + width + " " + height);
+    chart.style.width = width + "px";
+    chart.style.height = height + "px";
+    chart.style.display = "block";
+    chart.removeAttribute("hidden");
+    layoutSize = { width: width, height: height };
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    const parts = ['<defs>'];
+    const pieces = spec.wedges.slice();
+    if (showDown) spec.descendants.forEach(function (item) { pieces.push(item); });
+    pieces.forEach(function (item, index) {
+      if (!photoOf(item.id)) return;
+      parts.push('<clipPath id="fan-clip-' + index + '"><circle cx="0" cy="0" r="16"/></clipPath>');
+    });
+    parts.push("</defs>");
+    function addWedge(item, index, lower) {
+      const inner = core + (item.generation - 1) * ring;
+      const outerR = inner + ring;
+      const css = "fan-wedge " + item.side + (item.confirmed ? "" : " unconfirmed");
+      const opacity = Math.max(0.55, 0.92 - item.generation * 0.08).toFixed(2);
+      parts.push(
+        '<path class="' + css + '" data-fan="' + item.id + '" d="' + sectorPath(cx, cy, inner, outerR, item.start, item.end, lower) + '" fill-opacity="' + opacity + '"/>'
+      );
+      const mid = (item.start + item.end) / 2;
+      const span = item.end - item.start;
+      const labelR = inner + ring * 0.72;
+      const at = polar(cx, cy, labelR, mid, lower);
+      const label = nameOf(item.id);
+      const text = span < 0.09 ? initialsOf(label) : label;
+      if (span >= 0.2) {
+        parts.push(
+          '<text class="fan-label" text-anchor="middle" dominant-baseline="middle" x="' + at.x.toFixed(1) +
+            '" y="' + at.y.toFixed(1) + '" font-size="14">' + escapeXml(text) + "</text>"
+        );
+      } else {
+        const degrees = (lower ? Math.PI + mid * Math.PI : Math.PI - mid * Math.PI) * 180 / Math.PI;
+        let rotation = degrees;
+        if (degrees > 90 && degrees < 270) rotation += 180;
+        parts.push(
+          '<text class="fan-label" text-anchor="middle" dominant-baseline="middle" transform="translate(' +
+            at.x.toFixed(1) + " " + at.y.toFixed(1) + ") rotate(" + rotation.toFixed(1) + ')" font-size="12">' +
+            escapeXml(text) + "</text>"
+        );
+      }
+      const src = photoOf(item.id);
+      if (src && span > 0.045) {
+        const photoAt = polar(cx, cy, inner + 22, mid, lower);
+        parts.push(
+          '<g class="fan-photo" transform="translate(' + photoAt.x.toFixed(1) + " " + photoAt.y.toFixed(1) + ')" clip-path="url(#fan-clip-' + index + ')">' +
+            '<image href="' + escapeXml(src) + '" x="-16" y="-16" width="32" height="32" preserveAspectRatio="xMidYMid slice"/>' +
+          "</g>"
+        );
+      }
+    }
+    spec.wedges.forEach(function (item, index) { addWedge(item, index, false); });
+    if (showDown) spec.descendants.forEach(function (item, index) { addWedge(item, spec.wedges.length + index, true); });
+    const selfPhoto = photoOf(focusId);
+    parts.push('<circle class="fan-wedge self" data-fan="' + focusId + '" cx="' + cx + '" cy="' + cy + '" r="' + core + '"/>');
+    if (selfPhoto) {
+      parts.push(
+        '<clipPath id="fan-clip-self"><circle cx="' + cx + '" cy="' + cy + '" r="' + (core - 8) + '"/></clipPath>' +
+        '<image class="fan-photo" href="' + escapeXml(selfPhoto) + '" x="' + (cx - core + 8) + '" y="' + (cy - core + 8) +
+          '" width="' + (core - 8) * 2 + '" height="' + (core - 8) * 2 + '" clip-path="url(#fan-clip-self)" preserveAspectRatio="xMidYMid slice"/>'
+      );
+    }
+    parts.push(
+      '<text class="fan-label" text-anchor="middle" x="' + cx + '" y="' + (selfPhoto ? cy + core + 16 : cy) + '">' +
+        escapeXml(selfPhoto ? nameOf(focusId) : initialsOf(nameOf(focusId))) + "</text>"
+    );
+    chart.innerHTML = parts.join("");
+    chart.querySelectorAll("[data-fan]").forEach(function (node) {
+      node.addEventListener("click", function (event) {
+        event.stopPropagation();
+        selectPerson(node.getAttribute("data-fan"), true);
+      });
+    });
+    renderPath();
+  }
+
+  function escapeXml(value) {
+    return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
   function fitView() {
-    const floor = mode === "everyone" ? 0.06 : 0.5;
+    const floor = document.body.classList.contains("show-fan") || mode === "everyone" ? 0.08 : 0.5;
     const pad = 28;
     const availableW = Math.max(viewport.clientWidth - pad * 2, 80);
     const availableH = Math.max(viewport.clientHeight - pad * 2, 80);
@@ -605,6 +756,8 @@
     if (whole) whole.setAttribute("aria-pressed", mode === "everyone" ? "true" : "false");
     const listButton = document.getElementById("list-toggle");
     if (listButton) listButton.setAttribute("aria-pressed", document.body.classList.contains("show-list") ? "true" : "false");
+    const fanButton = document.getElementById("fan-toggle");
+    if (fanButton) fanButton.setAttribute("aria-pressed", document.body.classList.contains("show-fan") ? "true" : "false");
     const mapButton = document.getElementById("map-toggle");
     const map = document.getElementById("minimap");
     if (mapButton && map) mapButton.setAttribute("aria-pressed", map.hidden ? "false" : "true");
@@ -817,11 +970,42 @@
   });
   document.getElementById("list-toggle").addEventListener("click", function () {
     document.body.classList.toggle("show-list");
+    if (document.body.classList.contains("show-list")) document.body.classList.remove("show-fan");
     updateControls();
     if (document.body.classList.contains("show-list")) {
       hideCard();
       renderList();
+    } else if (!document.body.classList.contains("show-fan")) {
+      reflow(focusId);
     }
+  });
+  document.getElementById("fan-toggle").addEventListener("click", function () {
+    const next = !document.body.classList.contains("show-fan");
+    document.body.classList.toggle("show-fan", next);
+    document.getElementById("fan-chart").hidden = !next;
+    if (next) {
+      document.body.classList.remove("show-list");
+      drawFan();
+      fitView();
+      showCard(focusId);
+    } else {
+      hideCard();
+      reflow(focusId);
+    }
+    updateControls();
+  });
+  document.getElementById("fan-descendants").addEventListener("click", function () {
+    const button = document.getElementById("fan-descendants");
+    const next = button.getAttribute("aria-pressed") !== "true";
+    button.setAttribute("aria-pressed", next ? "true" : "false");
+    if (!document.body.classList.contains("show-fan")) {
+      document.body.classList.add("show-fan");
+      document.getElementById("fan-chart").hidden = false;
+      document.body.classList.remove("show-list");
+    }
+    drawFan();
+    fitView();
+    updateControls();
   });
   document.getElementById("map-toggle").addEventListener("click", function () {
     const map = document.getElementById("minimap");

@@ -244,6 +244,80 @@
       return "Relative";
     }
 
+    function parentRank(pid) {
+      const key = pid.toLowerCase();
+      const name = nameOf(pid).toLowerCase();
+      if (key.indexOf("father") >= 0) return 0;
+      if (key.indexOf("mother") >= 0 || key.indexOf("amma") >= 0 || name.indexOf("amma") >= 0) return 1;
+      if (people[pid] && people[pid].maiden) return 1;
+      return 0;
+    }
+
+    function parentSlots(id) {
+      const pars = list(parents, id).slice().sort(function (a, b) {
+        const diff = parentRank(a) - parentRank(b);
+        return diff || nameOf(a).localeCompare(nameOf(b));
+      });
+      if (!pars.length) return [null, null];
+      if (pars.length === 1) return parentRank(pars[0]) >= 1 ? [null, pars[0]] : [pars[0], null];
+      return [pars[0], pars[1]];
+    }
+
+    function fanChart(focus) {
+      const wedges = [];
+      function walk(id, start, end, generation, side, confirmed) {
+        if (generation > 0) {
+          wedges.push({
+            id: id,
+            start: start,
+            end: end,
+            generation: generation,
+            side: side,
+            confirmed: confirmed !== false
+          });
+        }
+        const slots = parentSlots(id);
+        let maxGeneration = generation;
+        slots.forEach(function (parent, index) {
+          if (!parent) return;
+          const nextSide = generation === 0 ? (index === 0 ? "paternal" : "maternal") : side;
+          const deeper = walk(parent, start + (end - start) * index / 2, start + (end - start) * (index + 1) / 2, generation + 1, nextSide, edgeConfirmed(id, parent));
+          if (deeper > maxGeneration) maxGeneration = deeper;
+        });
+        return maxGeneration;
+      }
+      const maxGeneration = walk(focus, 0, 1, 0, "self", true);
+      const descendants = [];
+      function walkDown(id, start, end, generation) {
+        const kids = list(children, id).slice().sort(function (a, b) { return nameOf(a).localeCompare(nameOf(b)); });
+        if (!kids.length) return generation - 1;
+        const span = (end - start) / kids.length;
+        let maxGeneration = generation;
+        kids.forEach(function (child, index) {
+          const childStart = start + span * index;
+          const childEnd = childStart + span;
+          descendants.push({
+            id: child,
+            start: childStart,
+            end: childEnd,
+            generation: generation,
+            side: "descendant",
+            confirmed: edgeConfirmed(id, child)
+          });
+          const deeper = walkDown(child, childStart, childEnd, generation + 1);
+          if (deeper > maxGeneration) maxGeneration = deeper;
+        });
+        return maxGeneration;
+      }
+      return {
+        focus: focus,
+        maxGeneration: maxGeneration,
+        wedges: wedges,
+        descendants: descendants,
+        descendantGenerations: walkDown(focus, 0, 1, 1)
+      };
+    }
+
     return {
       ids: ids,
       nameOf: nameOf,
@@ -251,7 +325,8 @@
       hourglass: hourglass,
       shortestPath: shortestPath,
       relationTo: relationTo,
-      edgeConfirmed: edgeConfirmed
+      edgeConfirmed: edgeConfirmed,
+      fanChart: fanChart
     };
   }
 

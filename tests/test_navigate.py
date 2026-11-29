@@ -86,6 +86,29 @@ def test_shortest_path_marks_unconfirmed_hops(tmp_path):
     assert _nav(data, 'nav.relationTo("haureesh", "ram")') == "Child"
 
 
+def test_fan_puts_paternal_ancestors_on_the_left(tmp_path):
+    data, html = _embedded(tmp_path)
+    fan = _nav(data, 'nav.fanChart("ram")')
+    wedges = {item["id"]: item for item in fan["wedges"]}
+    assert wedges["swamy"]["side"] == "paternal"
+    assert wedges["swamy"]["end"] <= 0.5
+    assert wedges["mother"]["side"] == "maternal"
+    assert wedges["mother"]["start"] >= 0.5
+    assert wedges["ramu-naidu"]["end"] <= wedges["swamy"]["end"]
+    assert wedges["narayanamma"]["start"] >= wedges["ramu-naidu"]["start"]
+    assert wedges["jama-raju"]["start"] >= 0.5
+    assert fan["maxGeneration"] >= 2
+    assert "haureesh" in {item["id"] for item in fan["descendants"]}
+    father = _nav(data, 'nav.fanChart("leela-father")')
+    assert any(item["id"] == "thamma-rao" for item in father["wedges"])
+    dharma = {item["id"]: item for item in _nav(data, 'nav.fanChart("dharma")')["wedges"]}
+    assert dharma["jama-raju"]["confirmed"] is False
+    assert 'id="fan-toggle"' in html
+    blob = json.dumps(fan)
+    for column in ("birthdate", "address", "phone", "email", "location"):
+        assert column not in blob
+
+
 def test_embedded_json_has_names_and_no_private_details(tmp_path):
     data, html = _embedded(tmp_path)
     blob = json.dumps(data)

@@ -75,7 +75,7 @@ This site is public. Do not put birthdates, ages, addresses, phone numbers, emai
 
 ## Using the page
 
-The tree opens on Ram at a readable zoom: his spouse beside him, parents and grandparents above, children below, and his siblings. Search a name to fly there. Home returns to Ram. Whole tree shows the current side at a small zoom. Ram's family leaves out Leela's parents and siblings; Leela's family leaves out Ram's parents. Cousins adds the wider family. List is the same people grouped by generation. The path under the tree is how the selected person connects to Ram, and Compare with draws that path between any two people. A dashed hop is unconfirmed.
+The tree opens on Ram at a readable zoom: his spouse beside him, parents and grandparents above, children below, and his siblings. Search a name to fly there. Home returns to Ram. Whole tree shows the current side at a small zoom. Ram's family leaves out Leela's parents and siblings; Leela's family leaves out Ram's parents. Cousins adds the wider family. List is the same people grouped by generation. Fan draws the ancestors as a semicircle, paternal on the left and maternal on the right; Descendants adds the lower half. The path under the tree is how the selected person connects to Ram, and Compare with draws that path between any two people. A dashed hop is unconfirmed.
 
 ## Build and test
 

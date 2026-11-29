@@ -546,6 +546,31 @@ html.js #viewport { overflow: hidden; }
 
 body.show-list #list-panel { display: block; }
 
+body.show-fan .person,
+body.show-fan #edges,
+body.show-fan .gen-label { display: none !important; }
+
+#fan-chart { position: absolute; left: 0; top: 0; overflow: visible; }
+#fan-chart[hidden] { display: none; }
+
+.fan-wedge { stroke: var(--ink); stroke-width: 1.2; cursor: pointer; }
+.fan-wedge.unconfirmed { stroke-dasharray: 6 4; }
+.fan-wedge.paternal { fill: #1f6a56; }
+.fan-wedge.maternal { fill: #8d3d2c; }
+.fan-wedge.descendant { fill: #6b4524; }
+.fan-wedge.self { fill: #2c4578; }
+:root[data-theme="dark"] .fan-wedge.paternal { fill: #2f8f74; }
+:root[data-theme="dark"] .fan-wedge.maternal { fill: #b85a45; }
+:root[data-theme="dark"] .fan-wedge.descendant { fill: #a67a45; }
+:root[data-theme="dark"] .fan-wedge.self { fill: #4d6494; }
+.fan-label {
+  fill: #fffaf3;
+  font-family: var(--sans);
+  font-size: 13px;
+  pointer-events: none;
+}
+.fan-photo { pointer-events: none; }
+
 #list-groups h2 {
   margin: 18px 0 8px;
   font-size: 12px;
