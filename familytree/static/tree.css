@@ -158,6 +158,12 @@ html.js #viewport { overflow: hidden; }
 
 .edge.spouse { stroke: var(--spouse); stroke-width: 1.55; }
 
+.edge.kinship {
+  stroke: var(--muted);
+  stroke-width: 1.45;
+  stroke-dasharray: 5 4;
+}
+
 .spouse-mark { fill: var(--spouse); }
 
 .family.tentative .edge,

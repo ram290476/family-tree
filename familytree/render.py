@@ -11,10 +11,9 @@ from familytree.graph import (
     Graph,
     Person,
     build_graph,
-    classify,
+    describe,
     load_csvs,
-    relation_phrase,
-    short_label,
+    visible_kinship,
 )
 from familytree.layout import AVATAR_R, CHILD_GAP, SPOUSE_INSET, TEXT_BELOW, Layout, layout_graph
 
@@ -144,6 +143,10 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
         <svg viewBox="0 0 42 14" width="42" height="14"><path d="M4 4 H38 M4 10 H38" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="21" cy="7" r="2.2" fill="currentColor"/></svg>
         Spouse
       </span>
+      <span class="legend-item">
+        <svg viewBox="0 0 42 14" width="42" height="14"><path d="M4 7 H38" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="4 3" stroke-linecap="round"/></svg>
+        Unconfirmed
+      </span>
     </div>
   </div>
   <div class="toolbar" role="toolbar" aria-label="Tree view">
@@ -186,18 +189,19 @@ def _payload(graph: Graph) -> dict:
         "spouses": {person: sorted(partners) for person, partners in graph.spouses.items()},
         "parentConfirmed": parent_confirmed,
         "spouseConfirmed": spouse_confirmed,
+        "kinship": [
+            {"a": row.person_id, "b": row.related_id, "confirmed": row.confirmed}
+            for row in visible_kinship(graph)
+        ],
     }
 
 
 def _people_html(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
-    root_name = graph.people[graph.root_id].display_name
     blocks: list[str] = []
     ordered = sorted(graph.people, key=lambda person: (positions.y[person], positions.x[person], person))
     for person_id in ordered:
         person = graph.people[person_id]
-        label = classify(graph, person_id, graph.root_id)
-        phrase = relation_phrase(label, root_name)
-        short = short_label(label)
+        label, phrase, short = describe(graph, person_id)
         photo = photos.get(person_id)
         portrait = (
             f'<img src="{escape(photo, quote=True)}" alt="">'
@@ -212,7 +216,7 @@ def _people_html(graph: Graph, positions: Layout, photos: dict[str, str]) -> str
             )
         source = person.source if person.source in {"facebook", "instagram"} else ""
         blocks.append(
-            f"""<div class="person" id="p-{escape(person_id, quote=True)}" data-id="{escape(person_id, quote=True)}" data-relation="{escape(label, quote=True)}" data-name="{escape(person.display_name, quote=True)}" data-phrase="{escape(phrase, quote=True)}" data-notes="{escape(person.notes, quote=True)}" data-profile="{escape(person.profile_url, quote=True)}" data-source="{escape(source, quote=True)}" style="left:{positions.x[person_id]:.1f}px;top:{positions.y[person_id]:.1f}px">
+            f"""<div class="person" id="p-{escape(person_id, quote=True)}" data-id="{escape(person_id, quote=True)}" data-relation="{escape(label, quote=True)}" data-name="{escape(person.display_name, quote=True)}" data-phrase="{escape(phrase, quote=True)}" data-notes="{escape(person.notes, quote=True)}" data-profile="{escape(_public_url(person.profile_url), quote=True)}" data-source="{escape(source, quote=True)}" style="left:{positions.x[person_id]:.1f}px;top:{positions.y[person_id]:.1f}px">
   <button type="button" class="person-main" aria-label="{escape(person.display_name + ', ' + phrase, quote=True)}">
     <span class="avatar">{portrait}</span>
     <span class="name">{escape(person.display_name)}</span>
@@ -292,14 +296,42 @@ def _edges_svg(graph: Graph, positions: Layout) -> str:
                 f'<circle class="spouse-mark" cx="{mark[0]:.1f}" cy="{mark[1]:.1f}" r="3.4"/>'
                 f"</g>"
             )
+    for row in visible_kinship(graph):
+        path = _kinship_path(row.person_id, row.related_id, positions)
+        css = "kinship" if row.confirmed else "kinship tentative"
+        parts.append(
+            f'<g class="{css}" data-a="{escape(row.person_id, quote=True)}" data-b="{escape(row.related_id, quote=True)}">'
+            f'<path class="edge kinship" d="{path}"/></g>'
+        )
     return "\n".join(parts)
+
+
+def _kinship_path(a: str, b: str, positions: Layout) -> str:
+    """Dashed elbow just below the two names, clear of the parent lines above."""
+
+    y1 = positions.y[a] + AVATAR_R + TEXT_BELOW + 12
+    y2 = positions.y[b] + AVATAR_R + TEXT_BELOW + 12
+    bus = max(y1, y2)
+    return (
+        f"M {positions.x[a]:.1f} {positions.y[a] + AVATAR_R + TEXT_BELOW:.1f} "
+        f"L {positions.x[a]:.1f} {bus:.1f} L {positions.x[b]:.1f} {bus:.1f} "
+        f"L {positions.x[b]:.1f} {positions.y[b] + AVATAR_R + TEXT_BELOW:.1f}"
+    )
+
+
+def _public_url(url: str) -> str:
+    lowered = url.lower()
+    if any(host in lowered for host in ("facebook.com", "fb.com", "instagram.com", "fb.me")):
+        return ""
+    return url
 
 
 def _family_path(parents: tuple[str, ...] | list[str], children: list[str], positions: Layout) -> str:
     anchor_x = sum(positions.x[person] for person in parents) / len(parents)
     anchor_y = max(positions.y[person] + AVATAR_R + TEXT_BELOW for person in parents)
     child_top = min(positions.y[child] - AVATAR_R - CHILD_GAP for child in children)
-    bus_y = anchor_y + max((child_top - anchor_y) * 0.5, 12)
+    lane = sum(ord(char) for char in "".join(sorted(parents))) % 3
+    bus_y = anchor_y + max((child_top - anchor_y) * (0.38 + 0.14 * lane), 16)
     child_x = [positions.x[child] for child in children]
     left = min([anchor_x, *child_x])
     right = max([anchor_x, *child_x])

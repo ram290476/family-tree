@@ -170,6 +170,7 @@ class Graph:
     parent_confirmed: dict[tuple[str, str], bool]
     spouse_confirmed: dict[tuple[str, str], bool]
     root_id: str
+    declared: list[Relation] = field(default_factory=list)
     generations: dict[str, int] = field(default_factory=dict)
 
 
@@ -204,6 +205,56 @@ def relation_phrase(label: str, root_name: str) -> str:
 
 def short_label(label: str) -> str:
     return SHORT_LABELS.get(label, "Relative")
+
+
+def describe(graph: Graph, person_id: str) -> tuple[str, str, str]:
+    """Return the label, full phrase, and short caption for person_id against the root.
+
+    Structural parent and spouse links win. A declared cousin or sibling is used
+    when the parent links are not known yet.
+    """
+
+    root = graph.root_id
+    root_name = graph.people[root].display_name
+    structural = classify(graph, person_id, root)
+    if structural not in {"relative", "unrelated"}:
+        return structural, relation_phrase(structural, root_name), short_label(structural)
+    for row in graph.declared:
+        if row.related_id == person_id:
+            other_id = row.person_id
+        elif row.person_id == person_id and row.relation in {"cousin", "sibling", "half-sibling"}:
+            other_id = row.related_id
+        else:
+            continue
+        if other_id == root:
+            return row.relation, relation_phrase(row.relation, root_name), short_label(row.relation)
+        pretty = short_label(row.relation)
+        other_name = graph.people[other_id].display_name
+        return row.relation, f"{pretty} of {other_name}", pretty
+    return structural, relation_phrase(structural, root_name), short_label(structural)
+
+
+def visible_kinship(graph: Graph) -> list[Relation]:
+    """Cousin and sibling rows that are not already drawn by shared parents."""
+
+    edges: list[Relation] = []
+    seen: set[tuple[str, str]] = set()
+    drawn_subject: set[str] = set()
+    for row in graph.declared:
+        if row.relation not in {"cousin", "sibling", "half-sibling"}:
+            continue
+        key = tuple(sorted((row.person_id, row.related_id)))
+        if key in seen or row.related_id in drawn_subject:
+            continue
+        actual = classify(graph, row.related_id, row.person_id)
+        if actual == row.relation and row.relation != "cousin":
+            continue
+        if actual == "cousin":
+            continue
+        seen.add(key)
+        drawn_subject.add(row.related_id)
+        edges.append(row)
+    return edges
 
 
 def load_csvs(data_dir: Path) -> tuple[dict[str, Person], list[Relation]]:
@@ -256,6 +307,7 @@ def build_graph(people: dict[str, Person], rows: list[Relation], root_id: str = 
         parent_confirmed=parent_confirmed,
         spouse_confirmed=spouse_confirmed,
         root_id=root_id,
+        declared=[row for row in rows if row.relation not in CORE_RELATIONS],
     )
 
     structural: list[str] = []
@@ -277,18 +329,20 @@ def build_graph(people: dict[str, Person], rows: list[Relation], root_id: str = 
     if structural:
         raise DataError(structural)
 
-    declared: list[str] = []
-    for row in rows:
-        if row.relation in CORE_RELATIONS:
-            continue
+    declared_errors: list[str] = []
+    for row in graph.declared:
         actual = classify(graph, row.related_id, row.person_id)
-        if actual != row.relation:
-            declared.append(
-                f"{row.related_id} is not the {row.relation} of {row.person_id}. "
-                f"The parent and spouse links make {row.related_id} the {actual} of {row.person_id}."
-            )
-    if declared:
-        raise DataError(declared)
+        if actual == row.relation:
+            continue
+        # An unconfirmed cousin or sibling can be recorded before the parents are known.
+        if not row.confirmed and actual in {"relative", "unrelated"}:
+            continue
+        declared_errors.append(
+            f"{row.related_id} is not the {row.relation} of {row.person_id}. "
+            f"The parent and spouse links make {row.related_id} the {actual} of {row.person_id}."
+        )
+    if declared_errors:
+        raise DataError(declared_errors)
     return graph
 
 
@@ -535,6 +589,12 @@ def _assign_generations(graph: Graph) -> dict[str, int]:
                         continue
                     seen.add(key)
                     changed = _link(generations, errors, person, partner, 0) or changed
+            for row in graph.declared:
+                # Confirmed rows are checked against the parent links. Only an
+                # unconfirmed cousin or sibling needs a generation of its own.
+                if row.confirmed or row.relation not in {"cousin", "sibling", "half-sibling"}:
+                    continue
+                changed = _link(generations, errors, row.person_id, row.related_id, 0) or changed
             if errors or not changed:
                 return
         errors.append("Could not settle a generation for every person.")
@@ -626,6 +686,18 @@ def _is_cousin(graph: Graph, person: str, other: str) -> bool:
 
 
 def _is_in_law(graph: Graph, person: str, other: str) -> bool:
+    if person == other:
+        return False
+    if _direct_in_law(graph, person, other):
+        return True
+    # Spouse of a sibling-in-law, such as a brother's wife or a wife's brother's wife.
+    for spouse in graph.spouses[person]:
+        if _blood_label(graph, spouse, other) or _direct_in_law(graph, spouse, other):
+            return True
+    return False
+
+
+def _direct_in_law(graph: Graph, person: str, other: str) -> bool:
     if person == other:
         return False
     for spouse in graph.spouses[other]:

@@ -174,8 +174,28 @@
         );
       }
     }
+    for (const link of data.kinship || []) {
+      if (hidden.has(link.a) || hidden.has(link.b)) continue;
+      markup.push(
+        '<g class="' + (link.confirmed ? "kinship" : "kinship tentative") + '">' +
+          '<path class="edge kinship" d="' + kinshipPath(link.a, link.b) + '"/>' +
+        "</g>"
+      );
+    }
     svg.innerHTML = markup.join("");
     return hidden;
+  }
+
+  function kinshipPath(a, b) {
+    const first = centerOf(a);
+    const second = centerOf(b);
+    const bus = Math.max(first.y, second.y) + radius + textBelow + 12;
+    return (
+      "M " + first.x.toFixed(1) + " " + (first.y + radius + textBelow).toFixed(1) +
+      " L " + first.x.toFixed(1) + " " + bus.toFixed(1) +
+      " L " + second.x.toFixed(1) + " " + bus.toFixed(1) +
+      " L " + second.x.toFixed(1) + " " + (second.y + radius + textBelow).toFixed(1)
+    );
   }
 
   function familyPath(parentIds, childIds) {
@@ -184,7 +204,8 @@
     const anchorX = parentPoints.reduce((sum, point) => sum + point.x, 0) / parentPoints.length;
     const anchorY = Math.max.apply(null, parentPoints.map((point) => point.y + radius + textBelow));
     const childTop = Math.min.apply(null, childPoints.map((point) => point.y - radius - childGap));
-    const busY = anchorY + Math.max((childTop - anchorY) * 0.5, 12);
+    const lane = parentIds.join("").split("").reduce((sum, char) => sum + char.charCodeAt(0), 0) % 3;
+    const busY = anchorY + Math.max((childTop - anchorY) * (0.38 + 0.14 * lane), 16);
     const xs = childPoints.map((point) => point.x);
     const left = Math.min(anchorX, Math.min.apply(null, xs));
     const right = Math.max(anchorX, Math.max.apply(null, xs));

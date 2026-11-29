@@ -102,19 +102,55 @@ def test_seed_site_has_connectors_and_no_private_columns(tmp_path: Path):
     html = (output / "index.html").read_text(encoding="utf-8")
     rendered = "\n".join(path.read_text(encoding="utf-8") for path in output.rglob("*") if path.is_file())
 
-    for name in ("Ram Vellamsetti", "Haureesh Vellamsetti", "Wife (name TBD)", "Brother (name TBD)"):
+    for name in (
+        "Ram Prasad Vellamsetti",
+        "Leela Karicherla",
+        "Haureesh Vellamsetti",
+        "Swamy Naidu Vallamsetty",
+        "Thirumala Prasad Vallamsetty",
+        "పి వేణు",
+    ):
         assert name in html
     assert 'class="edge parent"' in html
     assert html.count('class="edge spouse"') >= 4
+    assert "spouse-link tentative" in html
+    assert 'class="edge kinship"' in html
     assert "spouse-mark" in html
     assert ">RV<" in html
-    assert "Spouse of Ram Vellamsetti" in html
-    assert "Child of Ram Vellamsetti" in html
+    assert "Spouse of Ram Prasad Vellamsetti" in html
+    assert "Child of Ram Prasad Vellamsetti" in html
+    assert "facebook.com" not in rendered
+    assert "instagram.com" not in rendered
     for column in PRIVATE_COLUMNS:
         if column == "age":
             assert re.search(r"\bage\b", rendered, re.I) is None
         else:
             assert column.lower() not in rendered.lower()
+
+
+def test_facebook_profile_urls_are_not_rendered(tmp_path: Path):
+    data = tmp_path / "data"
+    data.mkdir()
+    _write_csv(
+        data / "people.csv",
+        ["id", "display_name", "photo", "source", "profile_url", "notes"],
+        [
+            {
+                "id": "ram",
+                "display_name": "Ram Vellamsetti",
+                "photo": "",
+                "source": "facebook",
+                "profile_url": "https://www.facebook.com/ram.example",
+                "notes": "",
+            }
+        ],
+    )
+    _write_csv(data / "relations.csv", ["person_id", "relation", "related_id", "confirmed"], [])
+    output = tmp_path / "site"
+    build_site(data, tmp_path / "photos", output)
+    rendered = (output / "index.html").read_text(encoding="utf-8")
+    assert "facebook.com" not in rendered
+    assert "ram.example" not in rendered
 
 
 def test_photo_file_is_used_when_present(tmp_path: Path):

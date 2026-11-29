@@ -1,6 +1,6 @@
 # Vellamsetti family tree
 
-A static family tree for Ram Vellamsetti. People and relationships live in two spreadsheets. `build.py` turns them into a site with circular portraits, elbow lines from parents to children, and a double line between spouses.
+A static family tree for Ram Prasad Vellamsetti. People and relationships live in two spreadsheets. `build.py` turns them into a site with circular portraits, elbow lines from parents to children, and a double line between spouses.
 
 The published tree is at <https://ram290476.github.io/family-tree/>.
 
@@ -19,16 +19,7 @@ Open `data/people.csv` in Excel or another spreadsheet and keep this header:
 
 Save the file as CSV. Ids can use letters, numbers, `_`, and `-`.
 
-Current people:
-
-| id | display name |
-| --- | --- |
-| `ram` | Ram Vellamsetti |
-| `wife` | Wife (name TBD) |
-| `haureesh` | Haureesh Vellamsetti |
-| `brother` | Brother (name TBD) |
-| `father` | Father (name TBD) |
-| `mother` | Mother (name TBD) |
+Current people are in `data/people.csv`. The root is `ram` (Ram Prasad Vellamsetti). His wife is `leela` (Leela Karicherla), his son is `haureesh`, his father is `swamy` (Swamy Naidu Vallamsetty), and his mother is still `mother` (Mother (name TBD)). Ids stay stable so a photo named `photos/<id>.jpg` keeps matching.
 
 To add someone, add a row here and at least one parent, child, or spouse row in `data/relations.csv`.
 
@@ -42,11 +33,11 @@ Read each row as: **related_id is the relation of person_id**.
 
 | Row | Meaning |
 | --- | --- |
-| `ram,parent,father,yes` | Father is a parent of Ram. |
+| `ram,parent,swamy,yes` | Swamy is a parent of Ram. |
 | `ram,child,haureesh,yes` | Haureesh is a child of Ram. |
-| `ram,spouse,wife,yes` | Wife is the spouse of Ram. |
+| `ram,spouse,leela,yes` | Leela is the spouse of Ram. |
 
-`confirmed` is `yes` or `no`. A `no` still draws the link, with a dashed line.
+`confirmed` is `yes` or `no`. A `no` still draws the link, with a dashed line. Use `no` for a cousin or sibling when you do not yet know the parents: `ram,cousin,praneeth,no` keeps Praneeth on the tree as an unconfirmed cousin. A `yes` on those rows is checked against the parent and spouse links.
 
 The tree is built from **parent**, **child**, and **spouse** only. Those are the lines on the page. The other relations are derived from them:
 
@@ -57,7 +48,7 @@ The tree is built from **parent**, **child**, and **spouse** only. Those are the
 - step-parent, from a parent's spouse who is not themselves a parent
 - in-law, from a spouse's blood relative, or a blood relative's spouse
 
-You can add those as extra rows. The build checks them against the parent and spouse links and stops if they disagree. `brother,sibling,ram,yes` is in the seed as that kind of check. You can leave the derived rows out.
+You can add those as extra rows. A confirmed row is checked against the parent and spouse links and the build stops if they disagree. An unconfirmed row is kept when the parents are still unknown, and the page draws it dashed. `thirumala,sibling,ram,yes` is checked because both parents are filled in.
 
 A person cannot be their own relative, and parent links cannot loop.
 
@@ -74,11 +65,11 @@ photos/haureesh.png
 
 ## Names that are still unknown
 
-`data/questions_for_ram.csv` lists what is still a placeholder: wife, brother, parents, grandparents, in-laws, and siblings' spouses and children. Columns are `question`, `person_id`, and `answer`. Fill in `answer` with names only, then add the people to the two spreadsheets above.
+`data/questions_for_ram.csv` and `data/questions_for_ram.xlsx` list what is still unknown: mother's name, Leela's parents, unconfirmed spouses, cousin parentage, siblings' spouses and children, grandparents, and whether Shiva Prasad Vallamsetti is a relative. Columns are `question_id`, `person`, `question`, `current_guess`, and `your_answer`. Fill in `your_answer` with names only, then add the people to the two spreadsheets above.
 
 ## Privacy
 
-This site is public. Do not put birthdates, ages, addresses, phone numbers, emails, or locations in the spreadsheets. Those columns are ignored. Notes are scrubbed of the same kinds of details. The tests fail if any of that shows up in `site/`.
+This site is public. Do not put birthdates, ages, addresses, phone numbers, emails, locations, or Facebook or Instagram profile URLs in the spreadsheets. Private columns are ignored, those profile URLs are left off the page, and notes are scrubbed of the same kinds of details. The tests fail if any of that shows up in `site/`.
 
 ## Build and test
 

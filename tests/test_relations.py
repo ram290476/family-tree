@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from familytree.graph import DataError, Person, Relation, build_graph, classify, load_csvs, sibling_kind
+from familytree.graph import DataError, Person, Relation, build_graph, classify, describe, load_csvs, sibling_kind
 from familytree.layout import NODE_WIDTH, layout_graph
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,34 +141,56 @@ def test_unknown_person_is_rejected():
         tree(people("ram"), [link("ram", "parent", "missing")])
 
 
+def test_unconfirmed_cousin_is_kept_when_parents_are_unknown():
+    members = people("ram", "praneeth")
+    graph = tree(members, [link("ram", "cousin", "praneeth", confirmed=False)])
+    label, phrase, _short = describe(graph, "praneeth")
+    assert label == "cousin"
+    assert phrase == "Cousin of ram"
+
+
+def test_confirmed_cousin_without_parents_is_rejected():
+    with pytest.raises(DataError):
+        tree(people("ram", "praneeth"), [link("ram", "cousin", "praneeth")])
+
+
 def test_seed_relations_to_ram():
     people_rows, relations = load_csvs(ROOT / "data")
     graph = build_graph(people_rows, relations, root_id="ram")
     assert classify(graph, "ram", "ram") == "self"
-    assert classify(graph, "wife", "ram") == "spouse"
+    assert classify(graph, "leela", "ram") == "spouse"
     assert classify(graph, "haureesh", "ram") == "child"
-    assert classify(graph, "brother", "ram") == "sibling"
-    assert classify(graph, "father", "ram") == "parent"
+    assert classify(graph, "thirumala", "ram") == "sibling"
+    assert classify(graph, "satya", "ram") == "sibling"
+    assert classify(graph, "swamy", "ram") == "parent"
     assert classify(graph, "mother", "ram") == "parent"
-    assert classify(graph, "father", "haureesh") == "grandparent"
-    assert classify(graph, "brother", "haureesh") == "aunt/uncle"
-    assert classify(graph, "haureesh", "brother") == "niece/nephew"
-    assert classify(graph, "wife", "brother") == "in-law"
+    assert classify(graph, "swamy", "haureesh") == "grandparent"
+    assert classify(graph, "thirumala", "haureesh") == "aunt/uncle"
+    assert classify(graph, "haureesh", "thirumala") == "niece/nephew"
+    assert classify(graph, "leela", "thirumala") == "in-law"
+    assert classify(graph, "ravi", "ram") == "in-law"
+    assert classify(graph, "maheswari", "ram") == "in-law"
+    assert describe(graph, "praneeth")[0] == "cousin"
+    assert describe(graph, "sharan")[1] == "Cousin of Leela Karicherla"
+    assert describe(graph, "kalyani")[1] == "Sibling of Maheswari Teja"
+    assert graph.spouse_confirmed[("achuta", "thirumala")] is False
 
 
 def test_seed_layout_is_top_down_and_does_not_overlap():
     people_rows, relations = load_csvs(ROOT / "data")
     graph = build_graph(people_rows, relations, root_id="ram")
     positions = layout_graph(graph)
-    assert positions.y["father"] == positions.y["mother"]
-    assert positions.y["father"] < positions.y["ram"]
+    assert positions.y["swamy"] == positions.y["mother"]
+    assert positions.y["swamy"] < positions.y["ram"]
+    assert positions.y["leela-father"] == positions.y["leela-mother"]
+    assert positions.y["leela-father"] < positions.y["leela"]
     assert min(positions.y.values()) > 0
     assert min(positions.x.values()) > NODE_WIDTH / 2
     assert max(positions.x.values()) < positions.width
     assert max(positions.y.values()) < positions.height
-    assert positions.y["ram"] == positions.y["wife"] == positions.y["brother"]
+    assert positions.y["ram"] == positions.y["leela"] == positions.y["thirumala"] == positions.y["praneeth"]
     assert positions.y["ram"] < positions.y["haureesh"]
-    assert abs(((positions.x["ram"] + positions.x["wife"]) / 2) - positions.x["haureesh"]) < 2
+    assert abs(((positions.x["ram"] + positions.x["leela"]) / 2) - positions.x["haureesh"]) < 2
     ids = list(graph.people)
     for left in range(len(ids)):
         for right in range(left + 1, len(ids)):
@@ -183,19 +205,30 @@ def test_questions_list_the_unknown_names():
     with path.open(newline="", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     assert rows
-    assert list(rows[0]) == ["question", "person_id", "answer"]
+    assert list(rows[0]) == ["question_id", "person", "question", "current_guess", "your_answer"]
     text = " ".join(row["question"].lower() for row in rows)
-    for word in ("wife", "brother", "father", "mother", "grandfather", "grandmother", "sibling", "spouse", "children"):
-        assert word in text
-    assert {row["person_id"] for row in rows} >= {
-        "wife",
-        "brother",
-        "father",
+    for word in (
         "mother",
-        "paternal-grandfather",
-        "maternal-grandmother",
-        "father-in-law",
-        "brother-spouse",
-        "brother-children",
-    }
-    assert all(row["answer"] == "" for row in rows)
+        "leela",
+        "achuta",
+        "maheswari",
+        "kalyani",
+        "papala",
+        "venu",
+        "sharan",
+        "vaddi",
+        "satya",
+        "rupa",
+        "revathi",
+        "thirumala",
+        "grandparents",
+        "shiva prasad",
+    ):
+        assert word in text
+    assert all(row["your_answer"] == "" for row in rows)
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(ROOT / "data" / "questions_for_ram.xlsx").active
+    excel_rows = list(sheet.iter_rows(values_only=True))
+    assert list(excel_rows[0]) == ["question_id", "person", "question", "current_guess", "your_answer"]
+    assert len(excel_rows) == len(rows) + 1

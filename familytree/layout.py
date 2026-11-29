@@ -20,6 +20,7 @@ PAD_TOP = 36
 PAD_RIGHT = 48
 PAD_BOTTOM = 56
 FOREST_GAP = 160
+KIN_GAP = 220
 MIN_CENTER_GAP = NODE_WIDTH + 16
 
 
@@ -43,11 +44,27 @@ def layout_graph(graph: Graph) -> Layout:
     x: dict[str, float] = {}
     if primary:
         _layout_group(graph, generations, primary, x, anchor=None)
-    remaining = [person for person in graph.people if person not in x]
+    remaining = [person for person in graph.people if person not in x and _is_structural(graph, person)]
     while remaining:
         block = _connected_block(graph, remaining)
-        _layout_group(graph, generations, set(block), x, anchor=_anchor_x(graph, block, x))
-        remaining = [person for person in graph.people if person not in x]
+        ancestors = _ancestor_ids(graph, graph.root_id)
+        beside_spouse = graph.root_id not in block and not any(person in ancestors for person in block)
+        _layout_group(
+            graph,
+            generations,
+            set(block),
+            x,
+            anchor=_anchor_x(graph, block, x),
+            prefer_right=beside_spouse,
+        )
+        remaining = [person for person in remaining if person not in x]
+    _place_loose_kin(graph, generations, x)
+    missing = [person for person in graph.people if person not in x]
+    if missing:
+        cursor = (max(x.values()) if x else 0.0) + FOREST_GAP
+        for person in missing:
+            x[person] = cursor
+            cursor += PERSON_PITCH
 
     if x:
         shift = LABEL_GUTTER - min(value - INNER_PAD for value in x.values())
@@ -55,6 +72,67 @@ def layout_graph(graph: Graph) -> Layout:
     width = (max(x.values()) + INNER_PAD + PAD_RIGHT) if x else 640
     height = (max(y.values()) + AVATAR_R + TEXT_BELOW + PAD_BOTTOM) if y else 480
     return Layout(x=x, y=y, width=width, height=height, generation=dict(generations))
+
+
+def _declared_relation(graph: Graph, person: str, other: str) -> str | None:
+    for row in graph.declared:
+        pair = {row.person_id, row.related_id}
+        if pair == {person, other}:
+            return row.relation
+    return None
+
+
+def _is_structural(graph: Graph, person: str) -> bool:
+    return bool(graph.parents[person] or graph.children[person] or graph.spouses[person])
+
+
+def _declared_neighbors(graph: Graph, person: str) -> set[str]:
+    neighbors: set[str] = set()
+    for row in graph.declared:
+        if row.relation not in {"cousin", "sibling", "half-sibling"}:
+            continue
+        if row.person_id == person:
+            neighbors.add(row.related_id)
+        elif row.related_id == person:
+            neighbors.add(row.person_id)
+    return neighbors
+
+
+def _place_loose_kin(graph: Graph, generations: dict[str, int], placed: dict[str, float]) -> None:
+    """Park cousins and siblings whose parents are still unknown beside their anchor."""
+
+    loose = [person for person in graph.people if person not in placed]
+    groups: dict[str, list[str]] = {}
+    for person in loose:
+        anchors = [other for other in _declared_neighbors(graph, person) if other in placed]
+        if not anchors:
+            continue
+        anchor = min(anchors, key=lambda other: (other != graph.root_id, graph.people[other].display_name.casefold()))
+        groups.setdefault(anchor, []).append(person)
+    root_x = placed.get(graph.root_id, 0.0)
+
+    def rank(item: tuple[str, list[str]]) -> tuple:
+        anchor, members = item
+        close = all(_declared_relation(graph, person, anchor) in {"sibling", "half-sibling"} for person in members)
+        return (0 if close else 1, placed[anchor])
+
+    for anchor, members in sorted(groups.items(), key=rank):
+        members.sort(key=lambda person: graph.people[person].display_name.casefold())
+        generation = generations[anchor]
+        same = [value for person, value in placed.items() if generations[person] == generation]
+        close = all(_declared_relation(graph, person, anchor) in {"sibling", "half-sibling"} for person in members)
+        gap = PERSON_PITCH if close else KIN_GAP
+        side_left = anchor == graph.root_id or placed[anchor] < root_x
+        if side_left:
+            cursor = (min(same) if same else placed[anchor]) - gap - (len(members) - 1) * PERSON_PITCH
+            for person in members:
+                placed[person] = cursor
+                cursor += PERSON_PITCH
+        else:
+            cursor = (max(same) if same else placed[anchor]) + gap
+            for person in members:
+                placed[person] = cursor
+                cursor += PERSON_PITCH
 
 
 def _primary_ids(graph: Graph) -> set[str]:
@@ -130,6 +208,7 @@ def _layout_group(
     people: set[str],
     placed: dict[str, float],
     anchor: float | None,
+    prefer_right: bool = False,
 ) -> None:
     local, _width = _layout_forest(graph, generations, people)
     if not local:
@@ -148,7 +227,7 @@ def _layout_group(
         if not border:
             border = list(local)
         local_center = sum(local[person] for person in border) / len(border)
-        offset = _clear_offset(local, local_center, anchor, placed, generations)
+        offset = _clear_offset(local, local_center, anchor, placed, generations, prefer_right=prefer_right)
     for person, value in local.items():
         placed[person] = value + offset
     missing = [person for person in people if person not in placed]
@@ -165,6 +244,7 @@ def _clear_offset(
     desired: float,
     placed: dict[str, float],
     generations: dict[str, int],
+    prefer_right: bool = False,
 ) -> float:
     base = desired - local_center
 
@@ -180,8 +260,9 @@ def _clear_offset(
 
     if fits(base):
         return base
+    directions = (1,) if prefer_right else (1, -1)
     for step in range(1, 80):
-        for direction in (1, -1):
+        for direction in directions:
             offset = base + direction * step * 24
             if fits(offset):
                 return offset
@@ -229,7 +310,14 @@ def _layout_forest(
             if child_atom not in seen:
                 seen.add(child_atom)
                 found.append(child_atom)
-        found.sort(key=lambda child: graph.people[_ordered(graph, child)[0]].display_name.casefold())
+        def child_order(child: frozenset[str]) -> tuple:
+            # Keep the root's own household on the right so a spouse's family can sit beside it.
+            return (
+                1 if graph.root_id in child else 0,
+                graph.people[_ordered(graph, child)[0]].display_name.casefold(),
+            )
+
+        found.sort(key=child_order)
         return found
 
     def place(atom: frozenset[str]) -> tuple[dict[str, float], float]:
