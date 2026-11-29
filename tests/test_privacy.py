@@ -104,7 +104,7 @@ def test_seed_site_has_connectors_and_no_private_columns(tmp_path: Path):
 
     for name in (
         "Ram Prasad Vellamsetti",
-        "Leela Karicherla",
+        "Leela Swaroopa Vellamsetti",
         "Haureesh Vellamsetti",
         "Swamy Naidu Vallamsetty",
         "Jaya Laxmi Vallamsetty",

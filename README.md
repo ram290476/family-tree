@@ -21,7 +21,7 @@ Open `data/people.csv` in Excel or another spreadsheet and keep this header:
 
 Save the file as CSV. Ids can use letters, numbers, `_`, and `-`.
 
-Current people are in `data/people.csv`. The root is `ram` (Ram Prasad Vellamsetti). His wife is `leela` (Leela Karicherla), his son is `haureesh`, his father is `swamy` (Swamy Naidu Vallamsetty), and his mother is `mother` (Jaya Laxmi Vallamsetty, née Papala). Ids stay stable so a photo named `photos/<id>.jpg` keeps matching.
+Current people are in `data/people.csv`. The root is `ram` (Ram Prasad Vellamsetti). His wife is `leela` (Leela Swaroopa Vellamsetti, née Karicherla), his son is `haureesh`, his father is `swamy` (Swamy Naidu Vallamsetty), and his mother is `mother` (Jaya Laxmi Vallamsetty, née Papala). Ids stay stable so a photo named `photos/<id>.jpg` keeps matching.
 
 To add someone, add a row here and at least one parent, child, or spouse row in `data/relations.csv`.
 

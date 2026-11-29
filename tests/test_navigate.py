@@ -89,9 +89,11 @@ def test_shortest_path_marks_unconfirmed_hops(tmp_path):
 def test_embedded_json_has_names_and_no_private_details(tmp_path):
     data, html = _embedded(tmp_path)
     blob = json.dumps(data)
-    assert "Leela Karicherla" in blob
-    assert "https://www.facebook.com/leela.karicherla" in blob
+    assert data["people"]["leela"]["name"] == "Leela Swaroopa Vellamsetti (née Karicherla)"
+    assert data["people"]["leela"]["profileUrl"] == "https://www.facebook.com/leela.karicherla"
     assert data["people"]["leela"]["maiden"] == "Karicherla"
+    for part in ("Leela", "Swaroopa", "Karicherla"):
+        assert part in data["people"]["leela"]["name"]
     assert data["people"]["satya"]["name"] == "Satya Vani Thunga (née Vallamsetty)"
     assert data["people"]["ram"]["profileUrl"] == ""
     for column in ("birthdate", "address", "phone", "email", "location"):
