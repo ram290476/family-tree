@@ -82,7 +82,7 @@ def test_private_columns_and_notes_do_not_appear_in_the_site(tmp_path: Path):
 
     output = tmp_path / "site"
     build_site(data, tmp_path / "photos", output, root_id="ram")
-    rendered = "\n".join(path.read_text(encoding="utf-8") for path in output.rglob("*") if path.is_file())
+    rendered = "\n".join(path.read_text(encoding="utf-8") for path in output.rglob("*") if path.is_file() and path.suffix not in {".jpg", ".jpeg", ".png", ".webp"})
 
     assert "Ram Vellamsetti" in rendered
     assert "Wife (name TBD)" in rendered
@@ -100,7 +100,7 @@ def test_seed_site_has_connectors_and_no_private_columns(tmp_path: Path):
     output = tmp_path / "site"
     build_site(ROOT / "data", ROOT / "photos", output)
     html = (output / "index.html").read_text(encoding="utf-8")
-    rendered = "\n".join(path.read_text(encoding="utf-8") for path in output.rglob("*") if path.is_file())
+    rendered = "\n".join(path.read_text(encoding="utf-8") for path in output.rglob("*") if path.is_file() and path.suffix not in {".jpg", ".jpeg", ".png", ".webp"})
 
     for name in (
         "Ram Prasad Vellamsetti",

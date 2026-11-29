@@ -1,5 +1,4 @@
 question_id,person,question,current_guess,your_answer
-mother-name,Mother (name TBD),What is your mother's full name?,,
 leela-father,Leela's father (name TBD),What is Leela's father's full name?,,
 leela-mother,Leela's mother (name TBD),What is Leela's mother's full name?,,
 achuta-wife,Achuta Vasudeva,Is Achuta Vasudeva Thirumala Prasad's wife?,"Swamy lists achuta as a daughter-in-law, so this is a guess.",
@@ -14,7 +13,7 @@ rupa-family,Rupa Madhavi Kopparthi,"What is Rupa Madhavi's spouse's name, and wh
 revathi-family,Revathi Ramesh,"What is Revathi Ramesh's spouse's name, and what are her children's names?",,
 brother-children,Thirumala Prasad Vallamsetty,What are Thirumala Prasad's children's names?,,
 paternal-grandparents,Swamy Naidu Vallamsetty,What are your paternal grandparents' full names?,,
-maternal-grandparents,Mother (name TBD),What are your maternal grandparents' full names?,,
+maternal-grandparents,Jaya Laxmi Vallamsetty (née Papala),What are your maternal grandparents' full names?,,
 leela-paternal-grandparents,Leela's father (name TBD),What are Leela's paternal grandparents' full names?,,
 leela-maternal-grandparents,Leela's mother (name TBD),What are Leela's maternal grandparents' full names?,,
 shiva,Shiva Prasad Vallamsetti,"Is Shiva Prasad Vallamsetti a relative? If so, how?",Name only. Not placed on the tree until you confirm.,
