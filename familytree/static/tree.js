@@ -37,7 +37,7 @@
   }
 
   function clampScale(value) {
-    return Math.min(2.4, Math.max(0.28, value));
+    return Math.min(2.4, Math.max(0.06, value));
   }
 
   function zoomAt(clientX, clientY, next) {
