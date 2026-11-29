@@ -484,8 +484,19 @@
       instagramLink.removeAttribute("href");
     }
     if (document.body.classList.contains("show-fan")) {
+      const header = document.querySelector("header");
+      const nav = document.querySelector(".nav-controls");
+      const below = Math.max(
+        header ? header.getBoundingClientRect().bottom : 0,
+        nav ? nav.getBoundingClientRect().bottom : 0
+      );
+      const path = document.getElementById("path-bar");
+      const pathTop = path ? path.getBoundingClientRect().top : window.innerHeight - 16;
+      let top = below + 10;
+      const height = card.offsetHeight || 72;
+      if (top + height > pathTop - 8) top = Math.max(12, pathTop - height - 8);
       card.style.left = "16px";
-      card.style.top = "12px";
+      card.style.top = top + "px";
       return;
     }
     const rect = node.getBoundingClientRect();
@@ -621,13 +632,196 @@
     return image ? image.getAttribute("src") : "";
   }
 
-  function wedgeLines(label) {
-    const neeAt = label.indexOf(" (née ");
-    if (neeAt > 0) return [label.slice(0, neeAt), label.slice(neeAt + 1)];
-    if (label.length <= 18) return [label];
-    const cut = label.lastIndexOf(" ", Math.ceil(label.length * 0.6));
-    if (cut > 4 && cut < label.length - 3) return [label.slice(0, cut), label.slice(cut + 1)];
-    return [label];
+  function textWidth(text, size) {
+    if (!textWidth.canvas) textWidth.canvas = document.createElement("canvas");
+    const ctx = textWidth.canvas.getContext("2d");
+    ctx.font = size + "px " + getComputedStyle(document.body).fontFamily;
+    return ctx.measureText(text).width + 1;
+  }
+
+  function wedgeWords(label) {
+    const clean = String(label).replace(/\s+/g, " ").trim();
+    const neeAt = clean.indexOf(" (née ");
+    if (neeAt > 0) return clean.slice(0, neeAt).split(" ").concat([clean.slice(neeAt + 1)]);
+    return clean.split(" ").filter(Boolean);
+  }
+
+  function ellipsizeTo(text, size, maxWidth) {
+    if (textWidth(text, size) <= maxWidth) return text;
+    let cut = String(text).trim();
+    while (cut.length > 1 && textWidth(cut + "…", size) > maxWidth) cut = cut.slice(0, -1);
+    cut = cut.replace(/[\s(]+$/, "");
+    return cut ? cut + "…" : "";
+  }
+
+  function horizontalSlot(cx, cy, inner, outer, start, end, lower, screenY) {
+    if (lower) return horizontalSlot(cx, cy, inner, outer, start, end, false, cy - (screenY - cy));
+    const h = cy - screenY;
+    if (!(h > 2) || h >= outer - 1) return null;
+    const thetaLo = Math.PI - end * Math.PI;
+    const thetaHi = Math.PI - start * Math.PI;
+    const thetaMin = Math.asin(Math.min(0.999, h / outer));
+    const capHi = Math.PI - thetaMin;
+
+    function slotFromAngles(lo, hi) {
+      if (hi - lo < 0.04) return null;
+      function xAt(theta) {
+        const sine = Math.sin(theta);
+        if (Math.abs(sine) < 0.02) return null;
+        return cx + h * Math.cos(theta) / sine;
+      }
+      const xLeft = xAt(hi);
+      const xRight = xAt(lo);
+      if (xLeft == null || xRight == null || xRight - xLeft < 10) return null;
+      const inset = 8;
+      return { x: (xLeft + xRight) / 2, width: Math.max(8, xRight - xLeft - inset * 2) };
+    }
+
+    if (h < inner - 0.5) {
+      const cut = Math.asin(Math.min(0.999, h / inner));
+      const bands = [[thetaMin, cut], [Math.PI - cut, capHi]];
+      let best = null;
+      bands.forEach(function (band) {
+        const slot = slotFromAngles(Math.max(band[0], thetaLo), Math.min(band[1], thetaHi));
+        if (slot && (!best || slot.width > best.width)) best = slot;
+      });
+      return best;
+    }
+    return slotFromAngles(Math.max(thetaLo, thetaMin), Math.min(thetaHi, capHi));
+  }
+
+  function slotForGlyph(cx, cy, inner, outer, start, end, lower, baseline, size) {
+    const samples = [baseline - size * 0.75, baseline - size * 0.28, baseline + size * 0.2];
+    let left = -1e9;
+    let right = 1e9;
+    for (let i = 0; i < samples.length; i += 1) {
+      const slot = horizontalSlot(cx, cy, inner, outer, start, end, lower, samples[i]);
+      if (!slot) return null;
+      left = Math.max(left, slot.x - slot.width / 2);
+      right = Math.min(right, slot.x + slot.width / 2);
+    }
+    if (right - left < 8) return null;
+    return { x: (left + right) / 2, width: right - left };
+  }
+
+  function hitsPhoto(x, baseline, width, size, photo) {
+    if (!photo) return false;
+    const left = x - width / 2;
+    const right = x + width / 2;
+    const top = baseline - size * 0.82;
+    const bottom = baseline + size * 0.22;
+    const nearestX = Math.max(left, Math.min(photo.x, right));
+    const nearestY = Math.max(top, Math.min(photo.y, bottom));
+    const dx = nearestX - photo.x;
+    const dy = nearestY - photo.y;
+    return dx * dx + dy * dy < (photo.r + 3) * (photo.r + 3);
+  }
+
+  function layoutWedgeLabel(full, cx, cy, inner, outerR, start, end, lower, photo) {
+    const words = wedgeWords(full);
+    if (!words.length) return null;
+    const textInner = photo ? photo.radius + photo.r + 8 : inner + 12;
+    const textOuter = outerR - 8;
+    if (textOuter - textInner < 14) return null;
+
+    function trySize(size, n, ellipsize) {
+      const lineH = size + 3;
+      if (n < 1 || n * lineH > textOuter - textInner + 4) return null;
+      const mid = (start + end) / 2;
+      const anchor = polar(cx, cy, (textInner + textOuter) / 2, mid, lower);
+      const baselines = [];
+      for (let i = 0; i < n; i += 1) {
+        baselines.push(anchor.y - ((n - 1) * lineH) / 2 + i * lineH + size * 0.32);
+      }
+      const slots = [];
+      for (let i = 0; i < n; i += 1) {
+        const slot = slotForGlyph(cx, cy, inner, outerR, start, end, lower, baselines[i], size);
+        if (!slot) return null;
+        slots.push(slot);
+      }
+      const lines = [];
+      let index = 0;
+      for (let li = 0; li < n; li += 1) {
+        const last = li === n - 1;
+        let line = "";
+        while (index < words.length) {
+          const next = line ? line + " " + words[index] : words[index];
+          if (textWidth(next, size) <= slots[li].width) {
+            line = next;
+            index += 1;
+          } else break;
+        }
+        if (!line && index < words.length) {
+          if (!ellipsize) return null;
+          line = ellipsizeTo(words[index], size, slots[li].width);
+          index = words.length;
+        } else if (last && index < words.length) {
+          if (!ellipsize) return null;
+          const rest = (line ? line + " " : "") + words.slice(index).join(" ");
+          line = ellipsizeTo(rest, size, slots[li].width);
+          index = words.length;
+        }
+        if (!line) continue;
+        if (hitsPhoto(slots[li].x, baselines[li], textWidth(line, size), size, photo)) return null;
+        lines.push({ text: line, x: slots[li].x, y: baselines[li] });
+      }
+      if (!lines.length || index < words.length) return null;
+      return { size: size, lines: lines };
+    }
+
+    for (let size = 14; size >= 9; size -= 1) {
+      for (let count = 1; count <= 3; count += 1) {
+        const fitted = trySize(size, count, false);
+        if (fitted) return fitted;
+      }
+    }
+    for (let count = 3; count >= 1; count -= 1) {
+      const fitted = trySize(9, count, true);
+      if (fitted) return fitted;
+    }
+    return null;
+  }
+
+  function focusBlock(name, cx, cy, core) {
+    const size = 13;
+    const maxWidth = 240;
+    const words = wedgeWords(name);
+    const lines = [];
+    let index = 0;
+    while (index < words.length && lines.length < 2) {
+      let line = words[index];
+      index += 1;
+      while (index < words.length && textWidth(line + " " + words[index], size) <= maxWidth) {
+        line += " " + words[index];
+        index += 1;
+      }
+      if (lines.length === 1 && index < words.length) {
+        line = ellipsizeTo((line ? line + " " : "") + words.slice(index).join(" "), size, maxWidth);
+        index = words.length;
+      } else if (textWidth(line, size) > maxWidth) {
+        line = ellipsizeTo(line, size, maxWidth);
+      }
+      if (line) lines.push(line);
+    }
+    if (!lines.length) lines.push(initialsOf(name));
+    const lineH = 17;
+    const widest = lines.reduce(function (max, line) { return Math.max(max, textWidth(line, size)); }, 0);
+    const padX = 12;
+    const padY = 6;
+    const pillW = widest + padX * 2;
+    const pillH = lines.length * lineH + padY * 2;
+    const top = cy + core + 8;
+    const svg = [
+      '<rect class="fan-focus-pill" x="' + (cx - pillW / 2).toFixed(1) + '" y="' + top.toFixed(1) +
+        '" width="' + pillW.toFixed(1) + '" height="' + pillH.toFixed(1) + '" rx="' + (pillH / 2).toFixed(1) + '"/>',
+      '<text class="fan-focus-name" font-size="' + size + '" text-anchor="middle">' +
+        lines.map(function (line, lineIndex) {
+          const y = top + padY + size * 0.82 + lineIndex * lineH;
+          return '<tspan x="' + cx.toFixed(1) + '" y="' + y.toFixed(1) + '">' + escapeXml(line) + "</tspan>";
+        }).join("") +
+      "</text>"
+    ].join("");
+    return { svg: svg, bottom: top + pillH };
   }
 
   function initialsOf(label) {
@@ -652,7 +846,8 @@
     const width = Math.ceil(outer * 2 + pad * 2);
     const cx = width / 2;
     const cy = pad + outer;
-    const height = Math.ceil(showDown ? cy + lowerOuter + pad : cy + core + 36);
+    const focus = focusBlock(nameOf(focusId), cx, cy, core);
+    const height = Math.ceil(Math.max(showDown ? cy + lowerOuter + pad : 0, focus.bottom + 16));
     chart.setAttribute("viewBox", "0 0 " + width + " " + height);
     chart.style.width = width + "px";
     chart.style.height = height + "px";
@@ -666,7 +861,7 @@
     if (showDown) spec.descendants.forEach(function (item) { pieces.push(item); });
     pieces.forEach(function (item, index) {
       if (!photoOf(item.id)) return;
-      parts.push('<clipPath id="fan-clip-' + index + '"><circle cx="0" cy="0" r="16"/></clipPath>');
+      parts.push('<clipPath id="fan-clip-' + index + '"><circle cx="0" cy="0" r="15"/></clipPath>');
     });
     parts.push("</defs>");
     function addWedge(item, index, lower) {
@@ -679,42 +874,38 @@
       );
       const mid = (item.start + item.end) / 2;
       const span = item.end - item.start;
-      const labelR = inner + ring * 0.62;
-      const at = polar(cx, cy, labelR, mid, lower);
       const full = nameOf(item.id);
-      const chord = Math.max(28, 2 * labelR * Math.sin((Math.min(span, 1) * Math.PI) / 2) * 0.86);
-      const lines = wedgeLines(full);
-      const longest = lines.reduce(function (max, line) { return Math.max(max, line.length); }, 1);
-      const size = Math.min(14, chord / (longest * 0.56));
-      if (size >= 10 && span >= 0.12) {
-        const lineH = size + 3;
-        const startY = at.y - ((lines.length - 1) * lineH) / 2;
+      const src = photoOf(item.id);
+      const photoAt = src && span > 0.08 ? polar(cx, cy, inner + 24, mid, lower) : null;
+      const photo = photoAt ? { x: photoAt.x, y: photoAt.y, r: 15, radius: inner + 24 } : null;
+      let layout = layoutWedgeLabel(full, cx, cy, inner, outerR, item.start, item.end, lower, photo);
+      let drawPhoto = Boolean(layout && photo);
+      if (!layout && photo) {
+        layout = layoutWedgeLabel(full, cx, cy, inner, outerR, item.start, item.end, lower, null);
+        drawPhoto = false;
+      }
+      if (!layout) drawPhoto = false;
+      if (drawPhoto) {
         parts.push(
-          '<text class="fan-label" text-anchor="middle" font-size="' + size.toFixed(1) + '">' +
-            lines.map(function (line, lineIndex) {
-              return '<tspan x="' + at.x.toFixed(1) + '" y="' + (startY + lineIndex * lineH).toFixed(1) + '">' +
-                escapeXml(line) + "</tspan>";
+          '<g class="fan-photo" transform="translate(' + photoAt.x.toFixed(1) + " " + photoAt.y.toFixed(1) + ')" clip-path="url(#fan-clip-' + index + ')">' +
+            '<image href="' + escapeXml(src) + '" x="-15" y="-15" width="30" height="30" preserveAspectRatio="xMidYMid slice"/>' +
+          "</g>"
+        );
+      }
+      if (layout) {
+        parts.push(
+          '<text class="fan-label" font-size="' + layout.size.toFixed(1) + '">' +
+            layout.lines.map(function (line) {
+              return '<tspan text-anchor="middle" x="' + line.x.toFixed(1) + '" y="' + line.y.toFixed(1) + '">' +
+                escapeXml(line.text) + "</tspan>";
             }).join("") +
           "</text>"
         );
       } else {
-        const text = span < 0.09 || full.length > 22 ? initialsOf(full) : full;
-        const degrees = (lower ? Math.PI + mid * Math.PI : Math.PI - mid * Math.PI) * 180 / Math.PI;
-        let rotation = degrees;
-        if (degrees > 90 && degrees < 270) rotation += 180;
+        const at = polar(cx, cy, inner + ring * 0.62, mid, lower);
         parts.push(
-          '<text class="fan-label" text-anchor="middle" dominant-baseline="middle" transform="translate(' +
-            at.x.toFixed(1) + " " + at.y.toFixed(1) + ") rotate(" + rotation.toFixed(1) + ')" font-size="12">' +
-            escapeXml(text) + "</text>"
-        );
-      }
-      const src = photoOf(item.id);
-      if (src && span > 0.045) {
-        const photoAt = polar(cx, cy, inner + 22, mid, lower);
-        parts.push(
-          '<g class="fan-photo" transform="translate(' + photoAt.x.toFixed(1) + " " + photoAt.y.toFixed(1) + ')" clip-path="url(#fan-clip-' + index + ')">' +
-            '<image href="' + escapeXml(src) + '" x="-16" y="-16" width="32" height="32" preserveAspectRatio="xMidYMid slice"/>' +
-          "</g>"
+          '<text class="fan-label" text-anchor="middle" dominant-baseline="middle" x="' + at.x.toFixed(1) +
+            '" y="' + at.y.toFixed(1) + '" font-size="11">' + escapeXml(initialsOf(full)) + "</text>"
         );
       }
     }
@@ -729,10 +920,7 @@
           '" width="' + (core - 8) * 2 + '" height="' + (core - 8) * 2 + '" clip-path="url(#fan-clip-self)" preserveAspectRatio="xMidYMid slice"/>'
       );
     }
-    parts.push(
-      '<text class="fan-label" text-anchor="middle" x="' + cx + '" y="' + (selfPhoto ? cy + core + 16 : cy) + '">' +
-        escapeXml(selfPhoto ? nameOf(focusId) : initialsOf(nameOf(focusId))) + "</text>"
-    );
+    parts.push(focus.svg);
     chart.innerHTML = parts.join("");
     chart.querySelectorAll("[data-fan]").forEach(function (node) {
       node.addEventListener("click", function (event) {
@@ -777,7 +965,9 @@
     if (fanButton) fanButton.setAttribute("aria-pressed", document.body.classList.contains("show-fan") ? "true" : "false");
     const mapButton = document.getElementById("map-toggle");
     const map = document.getElementById("minimap");
-    if (mapButton && map) mapButton.setAttribute("aria-pressed", map.hidden ? "false" : "true");
+    const fanOn = document.body.classList.contains("show-fan");
+    const listOn = document.body.classList.contains("show-list");
+    if (mapButton && map) mapButton.setAttribute("aria-pressed", !fanOn && !listOn && !map.hidden ? "true" : "false");
   }
 
   function drawMap() {
@@ -975,6 +1165,56 @@
     reflow(mode === "hourglass" ? focusId : null);
     if (mode === "everyone") fitView();
   });
+  function hideMinimap() {
+    const map = document.getElementById("minimap");
+    if (map) map.hidden = true;
+  }
+
+  function leaveFanAndList() {
+    document.body.classList.remove("show-fan", "show-list");
+    const chart = document.getElementById("fan-chart");
+    if (chart) chart.hidden = true;
+  }
+
+  function openTree() {
+    const wasFan = document.body.classList.contains("show-fan");
+    leaveFanAndList();
+    hideMinimap();
+    hideCard();
+    if (wasFan) reflow(focusId);
+    else updateControls();
+  }
+
+  function openFan() {
+    document.body.classList.remove("show-list");
+    document.body.classList.add("show-fan");
+    document.getElementById("fan-chart").hidden = false;
+    hideMinimap();
+    drawFan();
+    fitView();
+    showCard(focusId);
+    updateControls();
+  }
+
+  function openList() {
+    leaveFanAndList();
+    document.body.classList.add("show-list");
+    hideMinimap();
+    hideCard();
+    renderList();
+    updateControls();
+  }
+
+  function openMap() {
+    const wasOther = document.body.classList.contains("show-fan") || document.body.classList.contains("show-list");
+    leaveFanAndList();
+    document.getElementById("minimap").hidden = false;
+    hideCard();
+    if (wasOther) reflow(focusId);
+    updateControls();
+    drawMap();
+  }
+
   document.getElementById("home").addEventListener("click", function () {
     focusId = data.rootId;
     compareId = null;
@@ -983,52 +1223,49 @@
     downGen = 2;
     const compare = document.getElementById("compare");
     if (compare) compare.value = "";
-    reflow(data.rootId);
-  });
-  document.getElementById("list-toggle").addEventListener("click", function () {
-    document.body.classList.toggle("show-list");
-    if (document.body.classList.contains("show-list")) document.body.classList.remove("show-fan");
-    updateControls();
-    if (document.body.classList.contains("show-list")) {
-      hideCard();
-      renderList();
-    } else if (!document.body.classList.contains("show-fan")) {
-      reflow(focusId);
-    }
-  });
-  document.getElementById("fan-toggle").addEventListener("click", function () {
-    const next = !document.body.classList.contains("show-fan");
-    document.body.classList.toggle("show-fan", next);
-    document.getElementById("fan-chart").hidden = !next;
-    if (next) {
-      document.body.classList.remove("show-list");
+    const searchBox = document.getElementById("search");
+    if (searchBox) searchBox.value = nameOf(data.rootId);
+    if (document.body.classList.contains("show-fan")) {
       drawFan();
       fitView();
       showCard(focusId);
-    } else {
-      hideCard();
-      reflow(focusId);
+      updateControls();
+      return;
     }
-    updateControls();
+    if (document.body.classList.contains("show-list")) {
+      renderList();
+      updateControls();
+      return;
+    }
+    reflow(data.rootId);
+  });
+  document.getElementById("list-toggle").addEventListener("click", function () {
+    if (document.body.classList.contains("show-list")) openTree();
+    else openList();
+  });
+  document.getElementById("fan-toggle").addEventListener("click", function () {
+    if (document.body.classList.contains("show-fan")) openTree();
+    else openFan();
   });
   document.getElementById("fan-descendants").addEventListener("click", function () {
     const button = document.getElementById("fan-descendants");
     const next = button.getAttribute("aria-pressed") !== "true";
     button.setAttribute("aria-pressed", next ? "true" : "false");
-    if (!document.body.classList.contains("show-fan")) {
-      document.body.classList.add("show-fan");
-      document.getElementById("fan-chart").hidden = false;
+    if (!document.body.classList.contains("show-fan")) openFan();
+    else {
+      hideMinimap();
       document.body.classList.remove("show-list");
+      drawFan();
+      fitView();
+      updateControls();
     }
-    drawFan();
-    fitView();
-    updateControls();
   });
   document.getElementById("map-toggle").addEventListener("click", function () {
+    const fanOn = document.body.classList.contains("show-fan");
+    const listOn = document.body.classList.contains("show-list");
     const map = document.getElementById("minimap");
-    map.hidden = !map.hidden;
-    updateControls();
-    drawMap();
+    if (!fanOn && !listOn && map && !map.hidden) openTree();
+    else openMap();
   });
   document.getElementById("list-search").addEventListener("input", renderList);
 
@@ -1064,6 +1301,9 @@
     zoomAt(rect.left + viewport.clientWidth / 2, rect.top + viewport.clientHeight / 2, scale / 1.15);
   });
   document.getElementById("fit").addEventListener("click", fitView);
+  window.addEventListener("resize", function () {
+    if (document.body.classList.contains("show-fan") && !card.hidden) showCard(focusId);
+  });
 
   function zoomAt(clientX, clientY, next) {
     const rect = viewport.getBoundingClientRect();
