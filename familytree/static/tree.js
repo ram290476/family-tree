@@ -465,8 +465,24 @@
     const sourceNode = card.querySelector(".card-source");
     sourceNode.hidden = true;
     const link = card.querySelector(".card-link");
-    link.hidden = true;
-    link.removeAttribute("href");
+    const profile = node.dataset.profile || "";
+    if (profile.indexOf("http://") === 0 || profile.indexOf("https://") === 0) {
+      link.hidden = false;
+      link.href = profile;
+      link.textContent = "Facebook profile";
+    } else {
+      link.hidden = true;
+      link.removeAttribute("href");
+    }
+    const instagramLink = card.querySelector(".card-instagram");
+    const instagram = node.dataset.instagram || "";
+    if (instagramLink && (instagram.indexOf("http://") === 0 || instagram.indexOf("https://") === 0)) {
+      instagramLink.hidden = false;
+      instagramLink.href = instagram;
+    } else if (instagramLink) {
+      instagramLink.hidden = true;
+      instagramLink.removeAttribute("href");
+    }
     const rect = node.getBoundingClientRect();
     const width = card.offsetWidth;
     const height = card.offsetHeight;
@@ -638,7 +654,9 @@
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
     return ids.filter(function (id) {
-      return nameOf(id).toLowerCase().indexOf(needle) >= 0;
+      const person = data.people[id] || {};
+      const haystack = (nameOf(id) + " " + (person.maiden || "")).toLowerCase();
+      return haystack.indexOf(needle) >= 0;
     }).slice(0, 8);
   }
 

@@ -13,6 +13,7 @@ from familytree.graph import (
     build_graph,
     describe,
     load_csvs,
+    public_name,
     visible_kinship,
 )
 from familytree.layout import AVATAR_R, CHILD_GAP, SPOUSE_INSET, TEXT_BELOW, Layout, layout_graph
@@ -199,7 +200,8 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
     <p class="card-relation"></p>
     <p class="card-notes" hidden></p>
     <p class="card-source" hidden></p>
-    <a class="card-link" hidden target="_blank" rel="noopener noreferrer">Profile</a>
+    <a class="card-link" hidden target="_blank" rel="noopener noreferrer">Facebook profile</a>
+    <a class="card-instagram" hidden target="_blank" rel="noopener noreferrer">Instagram profile</a>
   </div>
   <script id="tree-data" type="application/json">{data}</script>
   <script src="assets/navigate.js"></script>
@@ -233,7 +235,14 @@ def _payload(graph: Graph) -> dict:
             for row in visible_kinship(graph)
         ],
         "people": {
-            person_id: {"name": person.display_name, "relation": label, "phrase": phrase}
+            person_id: {
+                "name": public_name(person),
+                "maiden": person.maiden_name,
+                "relation": label,
+                "phrase": phrase,
+                "profileUrl": person.profile_url,
+                "instagramUrl": person.instagram_url,
+            }
             for person_id, person in graph.people.items()
             for label, phrase, _short in (describe(graph, person_id),)
         },
@@ -246,6 +255,7 @@ def _people_html(graph: Graph, positions: Layout, photos: dict[str, str]) -> str
     for person_id in ordered:
         person = graph.people[person_id]
         label, phrase, short = describe(graph, person_id)
+        shown = public_name(person)
         photo = photos.get(person_id)
         portrait = (
             f'<img src="{escape(photo, quote=True)}" alt="">'
@@ -260,8 +270,8 @@ def _people_html(graph: Graph, positions: Layout, photos: dict[str, str]) -> str
             )
         source = person.source if person.source in {"facebook", "instagram"} else ""
         blocks.append(
-            f"""<div class="person" id="p-{escape(person_id, quote=True)}" data-id="{escape(person_id, quote=True)}" data-relation="{escape(label, quote=True)}" data-name="{escape(person.display_name, quote=True)}" data-phrase="{escape(phrase, quote=True)}" data-notes="{escape(person.notes, quote=True)}" data-profile="{escape(_public_url(person.profile_url), quote=True)}" data-source="{escape(source, quote=True)}" style="left:{positions.x[person_id]:.1f}px;top:{positions.y[person_id]:.1f}px">
-  <button type="button" class="person-main" aria-label="{escape(person.display_name + ', ' + phrase, quote=True)}">
+            f"""<div class="person" id="p-{escape(person_id, quote=True)}" data-id="{escape(person_id, quote=True)}" data-relation="{escape(label, quote=True)}" data-name="{escape(shown, quote=True)}" data-phrase="{escape(phrase, quote=True)}" data-notes="{escape(person.notes, quote=True)}" data-profile="{escape(_public_url(person.profile_url), quote=True)}" data-instagram="{escape(_public_url(person.instagram_url), quote=True)}" data-source="{escape(source, quote=True)}" style="left:{positions.x[person_id]:.1f}px;top:{positions.y[person_id]:.1f}px">
+  <button type="button" class="person-main" aria-label="{escape(shown + ', ' + phrase, quote=True)}">
     <span class="avatar">{portrait}</span>
     <span class="name">{escape(person.display_name)}</span>
     <span class="rel">{escape(short)}</span>
@@ -364,8 +374,12 @@ def _kinship_path(a: str, b: str, positions: Layout) -> str:
 
 
 def _public_url(url: str) -> str:
+    """Keep public http(s) profile links. Drop anything that is not a plain web URL."""
+
+    if not url:
+        return ""
     lowered = url.lower()
-    if any(host in lowered for host in ("facebook.com", "fb.com", "instagram.com", "fb.me")):
+    if not (lowered.startswith("https://") or lowered.startswith("http://")):
         return ""
     return url
 

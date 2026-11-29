@@ -129,7 +129,10 @@ def test_seed_site_has_connectors_and_no_private_columns(tmp_path: Path):
     assert 'src="photos/shiva-prasad.jpg"' in html
     assert 'src="photos/laxmi-padmaja.jpg"' in html
     assert 'src="photos/leela-father.jpg"' in html
-    assert "facebook.com" not in rendered
+    assert "https://www.facebook.com/leela.karicherla" in rendered
+    assert "https://www.facebook.com/swamy.valla" in rendered
+    assert "née Papala" in rendered
+    assert "née Vallamsetty" in rendered
     assert "instagram.com" not in rendered
     for column in PRIVATE_COLUMNS:
         if column == "age":
@@ -138,12 +141,12 @@ def test_seed_site_has_connectors_and_no_private_columns(tmp_path: Path):
             assert column.lower() not in rendered.lower()
 
 
-def test_facebook_profile_urls_are_not_rendered(tmp_path: Path):
+def test_profile_links_render_and_contacts_do_not(tmp_path: Path):
     data = tmp_path / "data"
     data.mkdir()
     _write_csv(
         data / "people.csv",
-        ["id", "display_name", "photo", "source", "profile_url", "notes"],
+        ["id", "display_name", "photo", "source", "profile_url", "instagram_url", "maiden_name", "notes"],
         [
             {
                 "id": "ram",
@@ -151,7 +154,9 @@ def test_facebook_profile_urls_are_not_rendered(tmp_path: Path):
                 "photo": "",
                 "source": "facebook",
                 "profile_url": "https://www.facebook.com/ram.example",
-                "notes": "",
+                "instagram_url": "",
+                "maiden_name": "",
+                "notes": "Call secret@example.com or 555-123-4567",
             }
         ],
     )
@@ -159,8 +164,10 @@ def test_facebook_profile_urls_are_not_rendered(tmp_path: Path):
     output = tmp_path / "site"
     build_site(data, tmp_path / "photos", output)
     rendered = (output / "index.html").read_text(encoding="utf-8")
-    assert "facebook.com" not in rendered
-    assert "ram.example" not in rendered
+    assert "https://www.facebook.com/ram.example" in rendered
+    assert "Facebook profile" in rendered
+    assert "secret@example.com" not in rendered
+    assert "555-123-4567" not in rendered
 
 
 def test_photo_file_is_used_when_present(tmp_path: Path):

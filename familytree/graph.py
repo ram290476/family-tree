@@ -55,6 +55,7 @@ PRIVATE_COLUMNS = {
 }
 
 PEOPLE_COLUMNS = ("id", "display_name", "photo", "source", "profile_url", "notes")
+OPTIONAL_PEOPLE_COLUMNS = ("maiden_name", "instagram_url")
 RELATION_COLUMNS = ("person_id", "relation", "related_id", "confirmed")
 
 RELATION_ALIASES = {
@@ -151,6 +152,8 @@ class Person:
     source: str
     profile_url: str
     notes: str
+    maiden_name: str = ""
+    instagram_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -205,6 +208,19 @@ def relation_phrase(label: str, root_name: str) -> str:
 
 def short_label(label: str) -> str:
     return SHORT_LABELS.get(label, "Relative")
+
+
+_NEE_RE = re.compile(r"\s*\(née\s+[^)]*\)", re.I)
+
+
+def public_name(person: Person) -> str:
+    """Name shown on cards, search, and the list. Maiden names use 'née'."""
+
+    base = _NEE_RE.sub("", person.display_name).strip()
+    maiden = (person.maiden_name or "").strip()
+    if not maiden:
+        return base
+    return f"{base} (née {maiden})"
 
 
 def describe(graph: Graph, person_id: str) -> tuple[str, str, str]:
@@ -414,6 +430,8 @@ def _load_people(path: Path) -> dict[str, Person]:
                 source=source,
                 profile_url=_clean_url(values.get("profile_url", "")),
                 notes=sanitize_text(values.get("notes", "")),
+                maiden_name=sanitize_text(values.get("maiden_name", "")),
+                instagram_url=_clean_url(values.get("instagram_url", "")),
             )
     if errors:
         raise DataError(errors)

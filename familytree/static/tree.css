@@ -363,13 +363,16 @@ html.js #viewport { overflow: hidden; }
   line-height: 1.35;
 }
 
-.card-link {
+.card-link, .card-instagram {
   display: inline-block;
   margin-top: 8px;
+  margin-right: 10px;
   color: var(--accent);
   font-size: 13px;
   pointer-events: auto;
 }
+
+.card-link[hidden], .card-instagram[hidden] { display: none; }
 
 @media (max-width: 720px) {
   header {

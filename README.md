@@ -14,7 +14,9 @@ Open `data/people.csv` in Excel or another spreadsheet and keep this header:
 | `display_name` | Name to show on the tree. |
 | `photo` | Optional filename in `photos/`. Leave blank to use `photos/<id>.jpg`. |
 | `source` | `facebook`, `instagram`, or `manual`. |
-| `profile_url` | Public profile link, or blank. |
+| `profile_url` | Public Facebook profile link, or blank. Shown on the person's card. |
+| `instagram_url` | Public Instagram profile link, or blank. |
+| `maiden_name` | Maiden name for a married woman. The card, search, and list show `Name (née Maiden)`. |
 | `notes` | Short public note, or blank. |
 
 Save the file as CSV. Ids can use letters, numbers, `_`, and `-`.
@@ -69,7 +71,7 @@ photos/haureesh.png
 
 ## Privacy
 
-This site is public. Do not put birthdates, ages, addresses, phone numbers, emails, locations, or Facebook or Instagram profile URLs in the spreadsheets. Private columns are ignored, those profile URLs are left off the page, and notes are scrubbed of the same kinds of details. The tests fail if any of that shows up in `site/`.
+This site is public. Do not put birthdates, ages, addresses, phone numbers, emails, or locations in the spreadsheets. Those columns are ignored, and notes are scrubbed of the same kinds of details. Public Facebook and Instagram profile links are shown on each person's card. The tests fail if a date, place, or contact detail shows up in `site/`.
 
 ## Using the page
 
