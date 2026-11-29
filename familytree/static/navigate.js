@@ -244,12 +244,18 @@
       return "Relative";
     }
 
+    function nameSoundsMaternal(value) {
+      const token = String(value).toLowerCase().split(/[\s-]+/)[0];
+      if (token.indexOf("thamma") === 0) return false;
+      return token.endsWith("amma");
+    }
+
     function parentRank(pid) {
       const key = pid.toLowerCase();
-      const name = nameOf(pid).toLowerCase();
       if (key.indexOf("father") >= 0) return 0;
-      if (key.indexOf("mother") >= 0 || key.indexOf("amma") >= 0 || name.indexOf("amma") >= 0) return 1;
+      if (key.indexOf("mother") >= 0) return 1;
       if (people[pid] && people[pid].maiden) return 1;
+      if (nameSoundsMaternal(nameOf(pid)) || nameSoundsMaternal(key)) return 1;
       return 0;
     }
 

@@ -603,24 +603,31 @@
   }
 
   function sectorPath(cx, cy, inner, outer, start, end, lower) {
-    const a = polar(cx, cy, outer, start, lower);
-    const b = polar(cx, cy, outer, end, lower);
-    const c = polar(cx, cy, inner, end, lower);
-    const d = polar(cx, cy, inner, start, lower);
-    const large = end - start > 0.5 ? 1 : 0;
-    const sweep = lower ? 1 : 0;
-    return (
-      "M " + a.x.toFixed(1) + " " + a.y.toFixed(1) +
-      " A " + outer + " " + outer + " 0 " + large + " " + sweep + " " + b.x.toFixed(1) + " " + b.y.toFixed(1) +
-      " L " + c.x.toFixed(1) + " " + c.y.toFixed(1) +
-      " A " + inner + " " + inner + " 0 " + large + " " + (sweep ? 0 : 1) + " " + d.x.toFixed(1) + " " + d.y.toFixed(1) +
-      " Z"
-    );
+    const steps = Math.max(2, Math.ceil((end - start) * 64));
+    let d = "";
+    for (let i = 0; i <= steps; i += 1) {
+      const point = polar(cx, cy, outer, start + (end - start) * (i / steps), lower);
+      d += (i === 0 ? "M " : "L ") + point.x.toFixed(1) + " " + point.y.toFixed(1) + " ";
+    }
+    for (let i = steps; i >= 0; i -= 1) {
+      const point = polar(cx, cy, inner, start + (end - start) * (i / steps), lower);
+      d += "L " + point.x.toFixed(1) + " " + point.y.toFixed(1) + " ";
+    }
+    return d + "Z";
   }
 
   function photoOf(id) {
     const image = document.querySelector("#p-" + id + " img");
     return image ? image.getAttribute("src") : "";
+  }
+
+  function wedgeLines(label) {
+    const neeAt = label.indexOf(" (née ");
+    if (neeAt > 0) return [label.slice(0, neeAt), label.slice(neeAt + 1)];
+    if (label.length <= 18) return [label];
+    const cut = label.lastIndexOf(" ", Math.ceil(label.length * 0.6));
+    if (cut > 4 && cut < label.length - 3) return [label.slice(0, cut), label.slice(cut + 1)];
+    return [label];
   }
 
   function initialsOf(label) {
@@ -672,16 +679,26 @@
       );
       const mid = (item.start + item.end) / 2;
       const span = item.end - item.start;
-      const labelR = inner + ring * 0.72;
+      const labelR = inner + ring * 0.62;
       const at = polar(cx, cy, labelR, mid, lower);
-      const label = nameOf(item.id);
-      const text = span < 0.09 ? initialsOf(label) : label;
-      if (span >= 0.2) {
+      const full = nameOf(item.id);
+      const chord = Math.max(28, 2 * labelR * Math.sin((Math.min(span, 1) * Math.PI) / 2) * 0.86);
+      const lines = wedgeLines(full);
+      const longest = lines.reduce(function (max, line) { return Math.max(max, line.length); }, 1);
+      const size = Math.min(14, chord / (longest * 0.56));
+      if (size >= 10 && span >= 0.12) {
+        const lineH = size + 3;
+        const startY = at.y - ((lines.length - 1) * lineH) / 2;
         parts.push(
-          '<text class="fan-label" text-anchor="middle" dominant-baseline="middle" x="' + at.x.toFixed(1) +
-            '" y="' + at.y.toFixed(1) + '" font-size="14">' + escapeXml(text) + "</text>"
+          '<text class="fan-label" text-anchor="middle" font-size="' + size.toFixed(1) + '">' +
+            lines.map(function (line, lineIndex) {
+              return '<tspan x="' + at.x.toFixed(1) + '" y="' + (startY + lineIndex * lineH).toFixed(1) + '">' +
+                escapeXml(line) + "</tspan>";
+            }).join("") +
+          "</text>"
         );
       } else {
+        const text = span < 0.09 || full.length > 22 ? initialsOf(full) : full;
         const degrees = (lower ? Math.PI + mid * Math.PI : Math.PI - mid * Math.PI) * 180 / Math.PI;
         let rotation = degrees;
         if (degrees > 90 && degrees < 270) rotation += 180;

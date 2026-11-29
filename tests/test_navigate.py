@@ -99,8 +99,9 @@ def test_fan_puts_paternal_ancestors_on_the_left(tmp_path):
     assert wedges["jama-raju"]["start"] >= 0.5
     assert fan["maxGeneration"] >= 2
     assert "haureesh" in {item["id"] for item in fan["descendants"]}
-    father = _nav(data, 'nav.fanChart("leela-father")')
-    assert any(item["id"] == "thamma-rao" for item in father["wedges"])
+    father = {item["id"]: item for item in _nav(data, 'nav.fanChart("leela-father")')["wedges"]}
+    assert father["thamma-rao"]["side"] == "paternal"
+    assert father["thamma-rao"]["end"] <= 0.5
     dharma = {item["id"]: item for item in _nav(data, 'nav.fanChart("dharma")')["wedges"]}
     assert dharma["jama-raju"]["confirmed"] is False
     assert 'id="fan-toggle"' in html
