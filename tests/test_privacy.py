@@ -107,18 +107,28 @@ def test_seed_site_has_connectors_and_no_private_columns(tmp_path: Path):
         "Leela Karicherla",
         "Haureesh Vellamsetti",
         "Swamy Naidu Vallamsetty",
+        "Jaya Laxmi Vallamsetty",
         "Thirumala Prasad Vallamsetty",
+        "Indira Parvathi Karicherla",
+        "Shiva Prasad Vallamsetti",
         "పి వేణు",
     ):
         assert name in html
+    for removed in ("Sharan Teja", "Rupa Madhavi", "Revathi Ramesh"):
+        assert removed not in html
     assert 'class="edge parent"' in html
     assert html.count('class="edge spouse"') >= 4
-    assert "spouse-link tentative" in html
+    assert "family tentative" in html
+    assert "kinship tentative" in html
     assert 'class="edge kinship"' in html
     assert "spouse-mark" in html
     assert ">RV<" in html
     assert "Spouse of Ram Prasad Vellamsetti" in html
     assert "Child of Ram Prasad Vellamsetti" in html
+    assert 'src="photos/achuta.jpg"' in html
+    assert 'src="photos/shiva-prasad.jpg"' in html
+    assert 'src="photos/laxmi-padmaja.jpg"' in html
+    assert 'src="photos/leela-father.jpg"' in html
     assert "facebook.com" not in rendered
     assert "instagram.com" not in rendered
     for column in PRIVATE_COLUMNS:

@@ -290,12 +290,15 @@ def _layout_forest(
             return next(iter(comps))
         return by_person[min(candidates)]
 
-    def atom_parent(atom: frozenset[str]) -> frozenset[str] | None:
+    def parent_atoms_of(atom: frozenset[str]) -> list[frozenset[str]]:
+        found: list[frozenset[str]] = []
+        seen: set[frozenset[str]] = set()
         for person in _ordered(graph, atom):
             parent = parent_of(person)
-            if parent is not None and parent != atom:
-                return parent
-        return None
+            if parent is not None and parent != atom and parent not in seen:
+                seen.add(parent)
+                found.append(parent)
+        return found
 
     def children_of(atom: frozenset[str]) -> list[frozenset[str]]:
         generation = generations[next(iter(atom))]
@@ -310,6 +313,7 @@ def _layout_forest(
             if child_atom not in seen:
                 seen.add(child_atom)
                 found.append(child_atom)
+
         def child_order(child: frozenset[str]) -> tuple:
             # Keep the root's own household on the right so a spouse's family can sit beside it.
             return (
@@ -347,14 +351,104 @@ def _layout_forest(
             right -= left
         return positions, right
 
-    roots = [atom for atom in atoms if atom_parent(atom) is None]
-    roots.sort(key=lambda atom: _root_key(graph, atom))
+    def place_bridge(roots: list[frozenset[str]]) -> tuple[dict[str, float], float]:
+        """Place two (or more) parent families that join at a shared child couple.
+
+        Exclusive children sit under their own parents. The linking couple sits
+        in the gap between those families, so both sets of grandparents stay
+        above the parents who connect them.
+        """
+
+        if len(roots) == 1:
+            return place(roots[0])
+
+        exclusive: dict[frozenset[str], list[frozenset[str]]] = {}
+        shared: list[frozenset[str]] = []
+        seen_shared: set[frozenset[str]] = set()
+        for root in roots:
+            exclusive[root] = []
+            for child in children_of(root):
+                if len(parent_atoms_of(child)) >= 2:
+                    if child not in seen_shared:
+                        seen_shared.add(child)
+                        shared.append(child)
+                else:
+                    exclusive[root].append(child)
+
+        root_index = {root: index for index, root in enumerate(roots)}
+        shared_after: dict[int, list[frozenset[str]]] = {index: [] for index in range(len(roots))}
+        for child in shared:
+            parents = [parent for parent in parent_atoms_of(child) if parent in root_index]
+            attach = min((root_index[parent] for parent in parents), default=0)
+            shared_after[attach].append(child)
+
+        columns: list[tuple[frozenset[str] | None, list[frozenset[str]]]] = []
+        for index, root in enumerate(roots):
+            columns.append((root, exclusive[root]))
+            if shared_after[index]:
+                columns.append((None, shared_after[index]))
+
+        positions: dict[str, float] = {}
+        cursor = 0.0
+        for index, (root, child_atoms) in enumerate(columns):
+            if index:
+                cursor += SUBTREE_GAP
+            child_pos: dict[str, float] = {}
+            child_cursor = 0.0
+            for child_index, child in enumerate(child_atoms):
+                if child_index:
+                    child_cursor += SUBTREE_GAP
+                local, width = place(child)
+                for person, value in local.items():
+                    child_pos[person] = value + child_cursor
+                child_cursor += width
+            parent_width = _atom_width(len(_ordered(graph, root))) if root is not None else 0.0
+            width = max(parent_width, child_cursor)
+            child_shift = cursor + (width - child_cursor) / 2
+            for person, value in child_pos.items():
+                positions[person] = value + child_shift
+            if root is not None:
+                positions.update(_assign(_ordered(graph, root), cursor + width / 2))
+            cursor += width
+
+        if not positions:
+            return {}, 0
+        left = min(value - INNER_PAD for value in positions.values())
+        right = max(value + INNER_PAD for value in positions.values())
+        if left:
+            positions = {person: value - left for person, value in positions.items()}
+            right -= left
+        return positions, right
+
+    def atom_neighbors(atom: frozenset[str]) -> list[frozenset[str]]:
+        return parent_atoms_of(atom) + children_of(atom)
+
+    roots = [atom for atom in atoms if not parent_atoms_of(atom)]
+    seen_roots: set[frozenset[str]] = set()
+    components: list[list[frozenset[str]]] = []
+    for start in roots:
+        if start in seen_roots:
+            continue
+        stack = [start]
+        seen_atoms: set[frozenset[str]] = set()
+        while stack:
+            current = stack.pop()
+            if current in seen_atoms:
+                continue
+            seen_atoms.add(current)
+            stack.extend(atom_neighbors(current))
+        component = [atom for atom in roots if atom in seen_atoms]
+        component.sort(key=lambda atom: _root_key(graph, atom))
+        seen_roots.update(component)
+        components.append(component)
+    components.sort(key=lambda component: _root_key(graph, component[0]))
+
     positions: dict[str, float] = {}
     cursor = 0.0
-    for index, atom in enumerate(roots):
+    for index, component in enumerate(components):
         if index:
             cursor += FOREST_GAP
-        local, width = place(atom)
+        local, width = place_bridge(component)
         for person, value in local.items():
             positions[person] = value + cursor
         cursor += width

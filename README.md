@@ -2,7 +2,7 @@
 
 A static family tree for Ram Prasad Vellamsetti. People and relationships live in two spreadsheets. `build.py` turns them into a site with circular portraits, elbow lines from parents to children, and a double line between spouses.
 
-The published tree is at <https://ram290476.github.io/family-tree/>.
+The published tree is at <https://familytree.vellamsetti.com/>. A GitHub Pages copy also stays at <https://ram290476.github.io/family-tree/>.
 
 ## Edit people
 
@@ -19,7 +19,7 @@ Open `data/people.csv` in Excel or another spreadsheet and keep this header:
 
 Save the file as CSV. Ids can use letters, numbers, `_`, and `-`.
 
-Current people are in `data/people.csv`. The root is `ram` (Ram Prasad Vellamsetti). His wife is `leela` (Leela Karicherla), his son is `haureesh`, his father is `swamy` (Swamy Naidu Vallamsetty), and his mother is still `mother` (Mother (name TBD)). Ids stay stable so a photo named `photos/<id>.jpg` keeps matching.
+Current people are in `data/people.csv`. The root is `ram` (Ram Prasad Vellamsetti). His wife is `leela` (Leela Karicherla), his son is `haureesh`, his father is `swamy` (Swamy Naidu Vallamsetty), and his mother is `mother` (Jaya Laxmi Vallamsetty, née Papala). Ids stay stable so a photo named `photos/<id>.jpg` keeps matching.
 
 To add someone, add a row here and at least one parent, child, or spouse row in `data/relations.csv`.
 
@@ -65,7 +65,7 @@ photos/haureesh.png
 
 ## Names that are still unknown
 
-`data/questions_for_ram.csv` and `data/questions_for_ram.xlsx` list what is still unknown: mother's name, Leela's parents, unconfirmed spouses, cousin parentage, siblings' spouses and children, grandparents, and whether Shiva Prasad Vallamsetti is a relative. Columns are `question_id`, `person`, `question`, `current_guess`, and `your_answer`. Fill in `your_answer` with names only, then add the people to the two spreadsheets above.
+`data/questions_for_ram.csv` and `data/questions_for_ram.xlsx` list what is still unknown: Kalyani Akana's exact relation, missing spouses (Thamma Rao, Thata Rao, Jagannadham), whether Dharma Kondala Rao is Jaya Laxmi's brother, other siblings of the parents, and children of the cousins in Haureesh's generation. Columns are `question_id`, `person`, `question`, `current_guess`, and `your_answer`. Fill in `your_answer` with names only, then add the people to the two spreadsheets above.
 
 ## Privacy
 

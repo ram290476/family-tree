@@ -170,17 +170,38 @@ def test_seed_relations_to_ram():
     assert classify(graph, "leela", "thirumala") == "in-law"
     assert classify(graph, "ravi", "ram") == "in-law"
     assert classify(graph, "maheswari", "ram") == "in-law"
-    assert describe(graph, "praneeth")[0] == "cousin"
-    assert describe(graph, "sharan")[1] == "Cousin of Leela Karicherla"
+    assert classify(graph, "praneeth", "ram") == "cousin"
+    assert classify(graph, "himaja", "ram") == "cousin"
+    assert classify(graph, "venu", "ram") == "cousin"
+    assert classify(graph, "shiva-prasad", "ram") == "cousin"
+    assert classify(graph, "rajesh", "leela") == "cousin"
+    assert classify(graph, "sri-lakshmi", "leela") == "cousin"
+    assert classify(graph, "ramu-naidu", "ram") == "grandparent"
+    assert classify(graph, "jama-raju", "ram") == "grandparent"
+    assert classify(graph, "jaggarao", "leela") == "grandparent"
+    assert classify(graph, "thamma-rao", "leela") == "grandparent"
+    assert classify(graph, "appa-rao", "ram") == "aunt/uncle"
+    assert classify(graph, "jagannadham", "ram") == "aunt/uncle"
+    assert classify(graph, "dharma", "ram") == "aunt/uncle"
+    assert classify(graph, "abhiramm", "ram") == "niece/nephew"
+    assert classify(graph, "sai-smaran", "ram") == "niece/nephew"
     assert describe(graph, "kalyani")[1] == "Sibling of Maheswari Teja"
-    assert graph.spouse_confirmed[("achuta", "thirumala")] is False
+    assert graph.spouse_confirmed[("achuta", "thirumala")] is True
+    assert graph.spouse_confirmed[("maheswari", "ravi")] is True
+    assert graph.parent_confirmed[("jama-raju", "dharma")] is False
+    assert graph.parent_confirmed[("jama-raju", "appa-rao")] is True
+    for removed in ("sharan", "rupa", "revathi"):
+        assert removed not in graph.people
 
 
 def test_seed_layout_is_top_down_and_does_not_overlap():
     people_rows, relations = load_csvs(ROOT / "data")
     graph = build_graph(people_rows, relations, root_id="ram")
     positions = layout_graph(graph)
-    assert positions.y["swamy"] == positions.y["mother"]
+    assert positions.y["ramu-naidu"] == positions.y["narayanamma"] == positions.y["jama-raju"] == positions.y["sanyasamma"]
+    assert positions.y["ramu-naidu"] == positions.y["jaggarao"] == positions.y["thamma-rao"]
+    assert positions.y["ramu-naidu"] < positions.y["swamy"] == positions.y["mother"] == positions.y["jagannadham"]
+    assert positions.y["swamy"] == positions.y["appa-rao"] == positions.y["dharma"] == positions.y["leela-father"]
     assert positions.y["swamy"] < positions.y["ram"]
     assert positions.y["leela-father"] == positions.y["leela-mother"]
     assert positions.y["leela-father"] < positions.y["leela"]
@@ -189,14 +210,59 @@ def test_seed_layout_is_top_down_and_does_not_overlap():
     assert max(positions.x.values()) < positions.width
     assert max(positions.y.values()) < positions.height
     assert positions.y["ram"] == positions.y["leela"] == positions.y["thirumala"] == positions.y["praneeth"]
-    assert positions.y["ram"] < positions.y["haureesh"]
+    assert positions.y["ram"] == positions.y["shiva-prasad"] == positions.y["venu"]
+    assert positions.y["ram"] < positions.y["haureesh"] == positions.y["abhiramm"] == positions.y["sai-smaran"]
     assert abs(((positions.x["ram"] + positions.x["leela"]) / 2) - positions.x["haureesh"]) < 2
+    # Both sets of Ram's grandparents sit above the linking parents, without a hole.
+    parental_span = (min(positions.x["ramu-naidu"], positions.x["narayanamma"], positions.x["jama-raju"], positions.x["sanyasamma"]),
+                     max(positions.x["ramu-naidu"], positions.x["narayanamma"], positions.x["jama-raju"], positions.x["sanyasamma"]))
+    assert parental_span[0] < positions.x["swamy"] < parental_span[1]
+    assert parental_span[0] < positions.x["mother"] < parental_span[1]
     ids = list(graph.people)
     for left in range(len(ids)):
         for right in range(left + 1, len(ids)):
             a, b = ids[left], ids[right]
             same_row = abs(positions.y[a] - positions.y[b]) < 2
             if same_row:
+                assert abs(positions.x[a] - positions.x[b]) >= NODE_WIDTH
+
+
+def test_both_sides_of_grandparents_sit_above_the_parents():
+    members = people("ram", "father", "mother", "pgf", "pgm", "mgf", "mgm", "uncle", "cousin")
+    graph = tree(
+        members,
+        [
+            link("pgf", "spouse", "pgm"),
+            link("father", "parent", "pgf"),
+            link("father", "parent", "pgm"),
+            link("uncle", "parent", "pgf"),
+            link("uncle", "parent", "pgm"),
+            link("cousin", "parent", "uncle"),
+            link("mgf", "spouse", "mgm"),
+            link("mother", "parent", "mgf"),
+            link("mother", "parent", "mgm"),
+            link("father", "spouse", "mother"),
+            link("ram", "parent", "father"),
+            link("ram", "parent", "mother"),
+        ],
+    )
+    positions = layout_graph(graph)
+    assert positions.y["pgf"] == positions.y["pgm"] == positions.y["mgf"] == positions.y["mgm"]
+    assert positions.y["pgf"] < positions.y["father"] == positions.y["mother"] == positions.y["uncle"]
+    assert positions.y["father"] < positions.y["ram"] == positions.y["cousin"]
+    gp_left = min(positions.x[person] for person in ("pgf", "pgm", "mgf", "mgm"))
+    gp_right = max(positions.x[person] for person in ("pgf", "pgm", "mgf", "mgm"))
+    assert gp_left < positions.x["father"] < gp_right
+    assert gp_left < positions.x["mother"] < gp_right
+    # The paternal uncle stays under the paternal grandparents, not the maternal pair.
+    paternal_mid = (positions.x["pgf"] + positions.x["pgm"]) / 2
+    maternal_mid = (positions.x["mgf"] + positions.x["mgm"]) / 2
+    assert abs(positions.x["uncle"] - paternal_mid) < abs(positions.x["uncle"] - maternal_mid)
+    ids = list(graph.people)
+    for left in range(len(ids)):
+        for right in range(left + 1, len(ids)):
+            a, b = ids[left], ids[right]
+            if abs(positions.y[a] - positions.y[b]) < 2:
                 assert abs(positions.x[a] - positions.x[b]) >= NODE_WIDTH
 
 
@@ -208,21 +274,21 @@ def test_questions_list_the_unknown_names():
     assert list(rows[0]) == ["question_id", "person", "question", "current_guess", "your_answer"]
     text = " ".join(row["question"].lower() for row in rows)
     for word in (
-        "mother",
-        "leela",
-        "achuta",
-        "maheswari",
         "kalyani",
+        "thamma",
+        "thata",
+        "dharma",
+        "maheswari",
+        "shiva prasad",
+        "jagannadham",
+        "siblings",
+        "panduranga",
+        "indira",
+        "haureesh",
+        "vaddi",
         "papala",
         "venu",
-        "sharan",
-        "vaddi",
-        "satya",
-        "rupa",
-        "revathi",
-        "thirumala",
-        "grandparents",
-        "shiva prasad",
+        "grandmother",
     ):
         assert word in text
     assert all(row["your_answer"] == "" for row in rows)
