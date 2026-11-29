@@ -96,3 +96,5 @@ Open <http://127.0.0.1:8000/>. Drag to pan, scroll or pinch to zoom, and click a
 ## Publishing
 
 Pushes to `main` run `.github/workflows/pages.yml`. The workflow runs the tests, builds `site/`, and deploys that folder to GitHub Pages.
+
+GitHub requires a repository admin to turn Pages on once. In the repo, open Settings → Pages → Build and deployment, and set Source to GitHub Actions. The same switch is `gh api -X POST repos/ram290476/family-tree/pages -f build_type=workflow`. After that, the workflow on `main` publishes the site, and you can rerun it with `workflow_dispatch` if the first run happened before Pages was on.
