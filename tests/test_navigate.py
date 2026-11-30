@@ -124,5 +124,9 @@ def test_embedded_json_has_names_and_no_private_details(tmp_path):
         assert column not in blob.lower()
     assert 'id="search"' in html
     assert 'id="path-bar"' in html
+    assert 'id="compare"' in html
+    assert 'id="compare-toggle"' in html
+    assert "Compare with…" in html
+    assert 'class="compare" hidden' in html
     assert 'data-side="leela"' in html
     assert "navigate.js" in html

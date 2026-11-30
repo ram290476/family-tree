@@ -149,6 +149,7 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
     <button type="button" id="fan-toggle" aria-pressed="false">Fan</button>
     <button type="button" id="fan-descendants" aria-pressed="false">Descendants</button>
     <button type="button" id="map-toggle" aria-pressed="false">Map</button>
+    <button type="button" id="compare-toggle" aria-pressed="false">Compare with…</button>
     <button type="button" id="home">Home</button>
   </div>
   <div id="stage">
@@ -186,7 +187,7 @@ def _page(graph: Graph, positions: Layout, photos: dict[str, str]) -> str:
   </div>
   <div id="path-bar">
     <div id="path-crumbs" aria-label="How these people are related"></div>
-    <label class="compare">Compare with
+    <label class="compare" hidden>Compare with
       <input id="compare" type="search" placeholder="Another person" autocomplete="off" aria-label="Compare with another person">
       <ul id="compare-results" hidden></ul>
     </label>

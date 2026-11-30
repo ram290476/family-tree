@@ -521,6 +521,7 @@ html.js #viewport { overflow: hidden; }
 }
 
 .compare { max-width: 220px; flex: none; }
+.compare[hidden] { display: none; }
 
 #minimap {
   position: absolute;
@@ -623,7 +624,6 @@ body.show-fan .gen-label { display: none !important; }
 .list-row em { font-style: normal; color: var(--muted); font-size: 12px; }
 
 @media (max-width: 720px) {
-  .compare { display: none; }
   #path-bar { left: 8px; right: 8px; bottom: 64px; }
   .search { flex-basis: 100%; order: 3; }
 }

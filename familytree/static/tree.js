@@ -1282,6 +1282,22 @@
   });
   const compare = document.getElementById("compare");
   const compareResults = document.getElementById("compare-results");
+  const compareBox = document.querySelector(".compare");
+  const compareToggle = document.getElementById("compare-toggle");
+  function setCompareOpen(open) {
+    if (compareBox) compareBox.hidden = !open;
+    if (compareToggle) compareToggle.setAttribute("aria-pressed", open ? "true" : "false");
+    if (!open) {
+      if (compareResults) compareResults.hidden = true;
+    } else if (compare) {
+      compare.focus();
+    }
+  }
+  if (compareToggle) {
+    compareToggle.addEventListener("click", function () {
+      setCompareOpen(compareToggle.getAttribute("aria-pressed") !== "true");
+    });
+  }
   compare.addEventListener("input", function () {
     showSuggestions(compare, compareResults, function (id) {
       compare.value = nameOf(id);
